@@ -1,0 +1,18 @@
+# Everything needed to run the notebooks locally.
+# Install with: pip install -r requirements-notebook.txt
+-r requirements.txt
+
+# Jupyter
+jupyterlab
+ipykernel
+
+# Notebook display: comparison tables and live training-loss plots (ProgressCallback)
+pandas>=2.0.0
+plotly
+
+# Data preparation: scripts/prepare_nasa_battery.py reads NASA .mat files
+scipy
+
+# Optional experiment tracking (WandBCallback / MLflowCallback in src/callbacks.py)
+# wandb
+# mlflow

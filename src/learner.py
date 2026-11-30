@@ -1,0 +1,256 @@
+import numpy as np
+import torch
+
+from .preprocessing import UniformDigitizer, QuantileDigitizer, WindowNormalizer, context_metadata
+
+class Learner():
+    def __init__(self, model, optim, loss_func, train_loader, test_loader, cbs, device=None, digitizer=None):
+        # device: torch.device or string like 'cpu'/'cuda'. If None, auto-detect.
+        if device is not None:
+            self.device = torch.device(device)
+        else:
+            self.device = torch.device("cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu")
+        # move model to device
+        self.model = model.to(self.device)
+        self.optim = optim
+        self.loss_func = loss_func
+        self.train_loader = train_loader
+        self.test_loader = test_loader
+        self.cbs = cbs
+        self.train_losses = []
+        self.test_losses = []
+
+        self.normalizer = WindowNormalizer()
+        self.digitizer = digitizer if digitizer is not None else UniformDigitizer(model.vocab_size)
+
+    def train_one_batch(self, x_batch, y_batch, metadata_batch=None, attention_mask=None):
+        self.optim.zero_grad()
+        # Move batch to device
+        x_batch = x_batch.to(self.device)
+        y_batch = y_batch.to(self.device)
+        if metadata_batch is not None:
+            metadata_batch = metadata_batch.to(self.device)
+        if attention_mask is not None:
+            attention_mask = attention_mask.to(self.device)
+        # Forward pass
+        y_predict = self.model(x_batch, metadata_batch, attention_mask=attention_mask)
+        # Compute loss
+        loss = self.loss_func(y_predict, y_batch)
+        # Backward pass
+        loss.backward()
+        # Update weights
+        self.optim.step()
+        return loss
+
+    def test_one_batch(self, x_batch, y_batch, metadata_batch=None, attention_mask=None):
+        with torch.no_grad():        
+            # Move batch to device
+            x_batch = x_batch.to(self.device)
+            y_batch = y_batch.to(self.device)
+            if metadata_batch is not None:
+                metadata_batch = metadata_batch.to(self.device)
+            if attention_mask is not None:
+                attention_mask = attention_mask.to(self.device)
+            # Forward pass
+            y_test_predict = self.model(x_batch, metadata_batch, attention_mask=attention_mask)
+            # Compute loss
+            loss = self.loss_func(y_test_predict, y_batch)
+
+            return loss
+
+    def _unpack_supervised_batch(self, batch):
+        if len(batch) == 2:
+            x_batch, y_batch = batch
+            metadata_batch = None
+            attention_mask = None
+        elif len(batch) == 3:
+            x_batch, metadata_batch, y_batch = batch
+            attention_mask = None
+        elif len(batch) == 4:
+            x_batch, metadata_batch, attention_mask, y_batch = batch
+        else:
+            raise ValueError(f"Expected supervised batch with 2, 3, or 4 tensors, got {len(batch)}.")
+        return x_batch, metadata_batch, attention_mask, y_batch
+
+    def fit(self, num_epochs):
+        self.num_epochs = num_epochs
+        for cb in self.cbs:
+                cb.before_fit(self)
+        
+        for epoch in range(num_epochs):
+            self.epoch = epoch
+            for cb in self.cbs:
+                cb.before_epoch(self)
+            
+            # train loop
+            for i, batch in enumerate(self.train_loader):
+                x_batch, metadata_batch, attention_mask, y_batch = self._unpack_supervised_batch(batch)
+                self.train_idx = i
+                for cb in self.cbs:
+                    cb.before_train_batch(self)
+                self.last_train_loss = self.train_one_batch(x_batch, y_batch, metadata_batch, attention_mask)
+                self.train_losses.append(self.last_train_loss)
+                for cb in self.cbs:
+                    cb.after_train_batch(self)
+               
+            # test loop
+            for i, batch in enumerate(self.test_loader):
+                x_batch, metadata_batch, attention_mask, y_batch = self._unpack_supervised_batch(batch)
+                self.test_idx = i
+                for cb in self.cbs:
+                    cb.before_test_batch(self)
+                self.last_test_loss = self.test_one_batch(x_batch, y_batch, metadata_batch, attention_mask)
+                self.test_losses.append(self.last_test_loss)
+                for cb in self.cbs:
+                    cb.after_test_batch(self)
+
+
+            for cb in self.cbs:
+                cb.after_epoch(self)
+
+        for cb in self.cbs:
+                cb.after_fit(self)
+
+    def predict(self, x, num_periods=60, temperature=0.0, top_k=None, top_p=None):
+        """
+        Autoregressive rollout: predict one step, append it to the context,
+        and repeat for `num_periods` steps. The model only ever sees its own
+        predictions after the first step.
+
+        Args:
+            x: numpy array or tensor, shape (context,) or (batch, context).
+                Contexts longer than the model's context window are truncated
+                to the most recent `context_window` points.
+            num_periods: number of future steps to predict.
+            temperature: decoding temperature. 0.0 (default) is greedy/argmax
+                and deterministic; >0.0 samples from the model distribution.
+            top_k: if set (with temperature > 0), sample only from the top k tokens.
+            top_p: if set (with temperature > 0), nucleus sampling.
+
+        Returns:
+            numpy array of shape (batch, num_periods) in the original value scale.
+        """
+        self.model.eval()
+
+        # Convert to torch and add batch dim if needed
+        if isinstance(x, np.ndarray):
+            x = torch.tensor(x, dtype=torch.float32, device=self.device)
+        else:
+            x = torch.as_tensor(x, dtype=torch.float32).to(self.device)
+
+        if len(x.shape) == 1:
+            x = x.unsqueeze(0)  # Add batch dimension
+        input_length = x.shape[-1]
+        min_context_window = getattr(self.model, "min_context_window", None)
+        if min_context_window is not None and input_length < min_context_window:
+            raise ValueError(
+                f"Input context length {input_length} is shorter than the model minimum "
+                f"context length {min_context_window}."
+            )
+
+        with torch.no_grad():
+            for _ in range(num_periods):
+                x_input = x[:, -self.model.context_window:]
+                real_context_len = x_input.shape[-1]
+
+                # Normalize (convert to numpy for normalizer)
+                x_np = x_input.cpu().numpy()
+                x_norm, par = self.normalizer.normalize(x_np)
+                metadata = None
+                if getattr(self.model, "metadata_dim", 0) > 0:
+                    metadata_kwargs = {}
+                    if getattr(self.model, "use_padding", False):
+                        metadata_kwargs = {
+                            "context_length": real_context_len,
+                            "max_context_window": self.model.context_window,
+                        }
+                    metadata = context_metadata(x_np, **metadata_kwargs)
+                    metadata = torch.tensor(metadata, dtype=torch.float32, device=self.device)
+
+                # Digitize, left-padding short contexts if the model supports it
+                x_dig = self.digitizer.digitize_np(x_norm)
+                attention_mask = None
+                if getattr(self.model, "use_padding", False) and real_context_len < self.model.context_window:
+                    padded = np.full(
+                        (x_dig.shape[0], self.model.context_window),
+                        self.model.pad_token_id,
+                        dtype=np.int64,
+                    )
+                    padded[:, -real_context_len:] = x_dig
+                    attention_mask_np = np.zeros((x_dig.shape[0], self.model.context_window), dtype=np.float32)
+                    attention_mask_np[:, -real_context_len:] = 1.0
+                    x_dig = padded
+                    attention_mask = torch.tensor(attention_mask_np, dtype=torch.float32, device=self.device)
+                elif getattr(self.model, "use_padding", False):
+                    attention_mask = torch.ones(x_dig.shape, dtype=torch.float32, device=self.device)
+                x_dig = torch.tensor(x_dig, dtype=torch.long, device=self.device)
+
+                logits = self.model(x_dig, metadata, attention_mask=attention_mask)  # (batch_size, vocab_size)
+
+                if temperature == 0:
+                    # Greedy decoding
+                    yhat_token = torch.argmax(logits, dim=-1).unsqueeze(-1)
+                else:
+                    logits = logits / temperature
+
+                    if top_k is not None:
+                        k = min(top_k, logits.size(-1))
+                        indices_to_remove = logits < torch.topk(logits, k)[0][..., -1, None]
+                        logits[indices_to_remove] = -float('Inf')
+
+                    if top_p is not None:
+                        sorted_logits, sorted_indices = torch.sort(logits, descending=True)
+                        cumulative_probs = torch.cumsum(torch.softmax(sorted_logits, dim=-1), dim=-1)
+                        # Remove tokens above the threshold, but always keep the first one
+                        sorted_indices_to_remove = cumulative_probs > top_p
+                        sorted_indices_to_remove[..., 1:] = sorted_indices_to_remove[..., :-1].clone()
+                        sorted_indices_to_remove[..., 0] = 0
+                        indices_to_remove = sorted_indices_to_remove.scatter(1, sorted_indices, sorted_indices_to_remove)
+                        logits[indices_to_remove] = -float('Inf')
+
+                    probs = torch.softmax(logits, dim=-1)
+                    yhat_token = torch.multinomial(probs, num_samples=1)
+
+                # De-digitize, denormalize, and feed the prediction back as context
+                yhat_norm = self.digitizer.de_digitize_np(yhat_token.cpu().numpy())
+                predicted_y = self.normalizer.denormalize(yhat_norm, par)
+                predicted_y_torch = torch.tensor(predicted_y, dtype=torch.float32, device=self.device)
+                x = torch.cat([x, predicted_y_torch], dim=1)
+
+        return x[:, input_length:].cpu().numpy()
+
+    def forecast(self, context, horizon):
+        """Benchmark interface: deterministic (greedy) rollout of `horizon` steps."""
+        return self.predict(context, num_periods=horizon, temperature=0.0)
+
+    def save_model(self, filename="model.safetensors"):
+        from safetensors.torch import save_model
+        import json
+
+        from pathlib import Path
+        filename = str(filename)
+        Path(filename).parent.mkdir(parents=True, exist_ok=True)
+
+        # Save model weights
+        save_model(self.model, filename)
+
+        # Save config
+        config = {
+            'vocab_size': self.model.vocab_size,
+            'context_window': self.model.context_window,
+            'embedding_dim': self.model.tpembed.token_embed.embedding_dim,
+            'num_heads': self.model.tbls_list[0].mha.num_heads,
+            'num_blocks': len(self.model.tbls_list),
+            'metadata_dim': getattr(self.model, 'metadata_dim', 0),
+            'pad_token_id': getattr(self.model, 'pad_token_id', None),
+            'use_padding': getattr(self.model, 'use_padding', False),
+            'min_context_window': getattr(self.model, 'min_context_window', None),
+        }
+        config_filename = filename.replace('.safetensors', '_config.json')
+        with open(config_filename, 'w') as f:
+            json.dump(config, f)
+
+        # Save digitizer bins if a QuantileDigitizer is in use
+        if isinstance(self.digitizer, QuantileDigitizer):
+            digitizer_filename = filename.replace('.safetensors', '_digitizer.npz')
+            self.digitizer.save(digitizer_filename)
