@@ -13,6 +13,7 @@ class Callback:
     def after_train_batch(self, learner): pass
     def after_test_batch(self, learner): pass
     def after_epoch(self, learner): pass
+    def after_validate(self, learner): pass
     def after_fit(self, learner): pass
 
 class LogitDistributionCallback(Callback):
@@ -42,58 +43,51 @@ class LogitDistributionCallback(Callback):
                 plt.bar(int(y_cpu[i]), 1, color='red', width=2)
                 plt.show()
 
+def plot_loss_history(learner, ax=None):
+    """Train and test loss on one axis, both against the training step.
+
+    Faint line: loss of every training batch. Solid lines: mean training loss
+    over each evaluation interval and the test loss at that step (learner.history).
+    """
+    if ax is None:
+        _, ax = plt.subplots(figsize=(9, 4.5))
+    steps = np.arange(1, len(learner.train_losses) + 1)
+    ax.plot(steps, learner.train_losses, color="tab:blue", alpha=0.2, lw=0.8, label="train (per batch)")
+    history = getattr(learner, "history", [])
+    if history:
+        h_steps = [h["step"] for h in history]
+        ax.plot(h_steps, [h["train_loss"] for h in history], "o-", color="tab:blue", label="train (interval mean)")
+        ax.plot(h_steps, [h["test_loss"] for h in history], "o-", color="tab:orange", label="test")
+    ax.set_xlabel("training step (batch)")
+    ax.set_ylabel("loss")
+    ax.legend()
+    ax.grid(alpha=0.3)
+    return ax
+
+
 class ProgressCallback(Callback):
+    """Live train/test loss plot in a notebook; the final plot stays in the output."""
     def __init__(self, update_freq=50):
         self.update_freq = update_freq
-        self.train_losses = []
-        self.test_losses = []
-
-    def before_fit(self, learner):
-        from IPython.display import clear_output
-        clear_output(wait=True)
-        self.train_losses = []
-        self.test_losses = []
 
     def after_train_batch(self, learner):
-        if learner.train_idx % self.update_freq == 0:
-            self.train_losses = [loss.item() for loss in learner.train_losses]
-            self._update_plot()
+        if learner.step % self.update_freq == 0:
+            self._update_plot(learner)
 
-    def after_test_batch(self, learner):
-        if learner.test_idx % self.update_freq == 0:
-            self.test_losses = [loss.item() for loss in learner.test_losses]
-            self._update_plot()
+    def after_validate(self, learner):
+        self._update_plot(learner)
 
-    def _update_plot(self):
+    def _update_plot(self, learner):
         from IPython.display import clear_output
-        from plotly.subplots import make_subplots
-        import plotly.graph_objects as go
         clear_output(wait=True)
-        fig = make_subplots(
-            rows=2, cols=1,
-            subplot_titles=("Training Loss", "Test Loss"),
-            vertical_spacing=0.15,
-            shared_xaxes=True
-        )
-        fig.add_trace(
-            go.Scatter(x=np.arange(len(self.train_losses)), y=self.train_losses, mode='lines', name='Training Loss', line=dict(color='blue')),
-            row=1, col=1
-        )
-        fig.add_trace(
-            go.Scatter(x=np.arange(len(self.test_losses)), y=self.test_losses, mode='lines', name='Test Loss', line=dict(color='orange')),
-            row=2, col=1
-        )
-        fig.update_layout(height=600, width=800, showlegend=True, margin=dict(t=50, b=50, l=50, r=50))
-        fig.update_xaxes(title_text="Batch", row=2, col=1)
-        fig.update_yaxes(title_text="Loss", row=1, col=1)
-        fig.update_yaxes(title_text="Loss", row=2, col=1)
-        fig.show()
+        plot_loss_history(learner)
+        plt.show()
+        if learner.history:
+            h = learner.history[-1]
+            print(f"last eval: epoch {h['epoch']}  step {h['step']}: train {h['train_loss']:.4f}  test {h['test_loss']:.4f}")
 
     def after_fit(self, learner):
-        from IPython.display import clear_output
-        clear_output(wait=True)
-        self.train_losses = []
-        self.test_losses = []
+        self._update_plot(learner)
 
 class SaveModel(Callback):
     def __init__(self, file_name="degradation_transformer_model.safetensors"):
@@ -126,12 +120,12 @@ class WandBCallback(Callback):
 
     def after_train_batch(self, learner):
         if learner.train_idx % self.update_freq == 0:
-            self.train_losses = [loss.item() for loss in learner.train_losses]
+            self.train_losses = list(learner.train_losses)
             self.run.log({"train_loss": self.train_losses[-1]})
 
     def after_test_batch(self, learner):
         if learner.test_idx % self.update_freq == 0:
-            self.test_losses = [loss.item() for loss in learner.test_losses]
+            self.test_losses = list(learner.test_losses)
             self.run.log({"test_loss": self.test_losses[-1]})
             
 
@@ -181,13 +175,13 @@ class MLflowCallback(Callback):
     def after_train_batch(self, learner):
         import mlflow
         if learner.train_idx % self.update_freq == 0:
-            self.train_losses = [loss.item() for loss in learner.train_losses]
+            self.train_losses = list(learner.train_losses)
             mlflow.log_metric("train_loss", self.train_losses[-1], step=learner.train_idx)
 
     def after_test_batch(self, learner):
         import mlflow
         if learner.test_idx % self.update_freq == 0:
-            self.test_losses = [loss.item() for loss in learner.test_losses]
+            self.test_losses = list(learner.test_losses)
             mlflow.log_metric("test_loss", self.test_losses[-1], step=learner.test_idx)
             
 

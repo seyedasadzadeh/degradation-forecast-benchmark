@@ -72,44 +72,80 @@ class Learner():
             raise ValueError(f"Expected supervised batch with 2, 3, or 4 tensors, got {len(batch)}.")
         return x_batch, metadata_batch, attention_mask, y_batch
 
-    def fit(self, num_epochs):
+    def fit(self, num_epochs, eval_every=None):
+        """Train for `num_epochs` epochs.
+
+        The test loader is evaluated at the end of every epoch and, if `eval_every`
+        is set, also every `eval_every` training batches. Each evaluation appends
+        {step, epoch, train_loss, test_loss} to `self.history`, where train_loss is
+        the mean training loss since the previous evaluation and test_loss is the
+        mean over the whole test loader. Keep the test loader small if you
+        evaluate often (e.g. a fixed random subset of the validation set).
+        """
         self.num_epochs = num_epochs
+        self.history = []
+        self.step = 0
+        self._train_losses_since_eval = []
         for cb in self.cbs:
-                cb.before_fit(self)
-        
+            cb.before_fit(self)
+
         for epoch in range(num_epochs):
             self.epoch = epoch
             for cb in self.cbs:
                 cb.before_epoch(self)
-            
+
             # train loop
             for i, batch in enumerate(self.train_loader):
+                self.model.train()
                 x_batch, metadata_batch, attention_mask, y_batch = self._unpack_supervised_batch(batch)
                 self.train_idx = i
                 for cb in self.cbs:
                     cb.before_train_batch(self)
-                self.last_train_loss = self.train_one_batch(x_batch, y_batch, metadata_batch, attention_mask)
+                # store floats: keeping loss tensors would keep autograd graphs alive
+                self.last_train_loss = self.train_one_batch(x_batch, y_batch, metadata_batch, attention_mask).item()
                 self.train_losses.append(self.last_train_loss)
+                self._train_losses_since_eval.append(self.last_train_loss)
+                self.step += 1
                 for cb in self.cbs:
                     cb.after_train_batch(self)
-               
-            # test loop
-            for i, batch in enumerate(self.test_loader):
-                x_batch, metadata_batch, attention_mask, y_batch = self._unpack_supervised_batch(batch)
-                self.test_idx = i
-                for cb in self.cbs:
-                    cb.before_test_batch(self)
-                self.last_test_loss = self.test_one_batch(x_batch, y_batch, metadata_batch, attention_mask)
-                self.test_losses.append(self.last_test_loss)
-                for cb in self.cbs:
-                    cb.after_test_batch(self)
+                if eval_every and self.step % eval_every == 0:
+                    self.validate()
 
+            # end-of-epoch evaluation (skip if a periodic one just ran on this step)
+            if not self.history or self.history[-1]["step"] != self.step:
+                self.validate()
 
             for cb in self.cbs:
                 cb.after_epoch(self)
 
         for cb in self.cbs:
-                cb.after_fit(self)
+            cb.after_fit(self)
+
+    def validate(self):
+        """Mean loss over the test loader; appends one entry to `self.history`."""
+        self.model.eval()
+        batch_losses, batch_sizes = [], []
+        for i, batch in enumerate(self.test_loader):
+            x_batch, metadata_batch, attention_mask, y_batch = self._unpack_supervised_batch(batch)
+            self.test_idx = i
+            for cb in self.cbs:
+                cb.before_test_batch(self)
+            self.last_test_loss = self.test_one_batch(x_batch, y_batch, metadata_batch, attention_mask).item()
+            self.test_losses.append(self.last_test_loss)
+            batch_losses.append(self.last_test_loss)
+            batch_sizes.append(len(y_batch))
+            for cb in self.cbs:
+                cb.after_test_batch(self)
+        self.model.train()
+
+        test_loss = float(np.average(batch_losses, weights=batch_sizes))
+        since = self._train_losses_since_eval
+        train_loss = float(np.mean(since)) if since else float("nan")
+        self._train_losses_since_eval = []
+        self.history.append({"step": self.step, "epoch": self.epoch, "train_loss": train_loss, "test_loss": test_loss})
+        for cb in self.cbs:
+            cb.after_validate(self)
+        return test_loss
 
     def predict(self, x, num_periods=60, temperature=0.0, top_k=None, top_p=None):
         """
