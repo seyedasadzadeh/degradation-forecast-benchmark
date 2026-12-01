@@ -192,7 +192,7 @@ class WandBCallback(Callback):
                 "final_step": final.get("step"), "final_valid_loss": final.get("test_loss"),
                 "model_path": str(path), **{k: v for k, v in self.run.config.items() if k.startswith("model/")},
             })
-            for suffix in (".safetensors", "_config.json", "_digitizer.npz"):
+            for suffix in (".safetensors", "_config.json", "_digitizer.json", "_digitizer.npz"):
                 f = Path(str(path).replace(".safetensors", suffix))
                 if f.exists():
                     artifact.add_file(str(f))

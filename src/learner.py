@@ -303,7 +303,6 @@ class Learner():
         with open(config_filename, 'w') as f:
             json.dump(config, f)
 
-        # Save digitizer bins if a QuantileDigitizer is in use
-        if isinstance(self.digitizer, QuantileDigitizer):
-            digitizer_filename = filename.replace('.safetensors', '_digitizer.npz')
-            self.digitizer.save(digitizer_filename)
+        # Save the digitizer (settings or quantile bins) so the model can be reloaded on its own
+        from .model_store import save_digitizer
+        save_digitizer(self.digitizer, filename)
