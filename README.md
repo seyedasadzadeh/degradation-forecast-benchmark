@@ -55,7 +55,8 @@ with no learning are included: `LastValueForecaster` and `LinearTrendForecaster`
 [`patch_model.ipynb`](patch_model.ipynb) trains a second model on the same benchmark. Instead of one token per
 value, each **8-point patch** of the curve is one token: the id of its nearest shape in a frozen codebook of
 1,024 shapes, learned by k-means from the synthetic training split
-([`src/patch_tokenizer.py`](src/patch_tokenizer.py), committed as `artifacts/tokenizers/patch8_k1024.npz`).
+([`src/patch_tokenizer.py`](src/patch_tokenizer.py), committed as `artifacts/tokenizers/patch8_k1024_gen3.npz`;
+`patch8_k1024.npz` is the earlier codebook fitted on the generator-v2 corpus).
 The level is removed from the token and given to the model separately, so a shape means the same at any level.
 
 | | rollout transformer | patch transformer |
