@@ -121,13 +121,26 @@ class UniformDigitizer():
         self.min_val = min_val
         self.max_val = max_val
     
+    # Token layout (vocab_size V, edges = linspace(min_val, max_val, V-1), width w = (max-min)/(V-2)):
+    #   token 0       : value < min_val
+    #   token t       : min_val + (t-1)*w <= value < min_val + t*w,   for 1 <= t <= V-2
+    #   token V-1     : value >= max_val
+    # de_digitize returns the bin centre min_val + (t - 0.5)*w, which also places the two
+    # open-ended tokens half a bin outside the range, so digitize(de_digitize(t)) == t.
+
+    @property
+    def bin_width(self):
+        return (self.max_val - self.min_val) / (self.vocab_size - 2)
+
+    def __repr__(self):
+        return f"UniformDigitizer(vocab_size={self.vocab_size}, min_val={self.min_val}, max_val={self.max_val})"
+
     def digitize_np(self, data):
         bins = np.linspace(self.min_val, self.max_val, self.vocab_size-1)
         return np.digitize(data, bins)
 
     def de_digitize_np(self, token):
-        bin_width = (self.max_val - self.min_val) / self.vocab_size
-        return self.min_val + token * bin_width + bin_width / 2  # return center of the bin
+        return self.min_val + (np.asarray(token) - 0.5) * self.bin_width  # centre of the bin
 
     def digitize_torch(self, data):
         # data is tensor
@@ -138,8 +151,7 @@ class UniformDigitizer():
 
     def de_digitize_torch(self, token):
         # token is tensor
-        bin_width = (self.max_val - self.min_val) / self.vocab_size
-        return self.min_val + token.float() * bin_width + bin_width / 2
+        return self.min_val + (token.float() - 0.5) * self.bin_width
     
 class WindowNormalizer:
     def __init__(self, epsilon=1e-8):

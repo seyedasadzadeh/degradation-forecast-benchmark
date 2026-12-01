@@ -45,7 +45,8 @@ results = compare({"rollout": learner, "my model": my_model},
 summary_table(results)
 ```
 
-The trained `Learner` already implements `forecast` (greedy rollout). Two reference forecasters
+The trained `Learner` already implements `forecast` (autoregressive rollout; each step takes the
+median of the predicted next-token distribution, see `Learner.predict(decoding=...)`). Two reference forecasters
 with no learning are included: `LastValueForecaster` and `LinearTrendForecaster`.
 
 ## Baseline results

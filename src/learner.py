@@ -150,7 +150,9 @@ class Learner():
             cb.after_validate(self)
         return test_loss
 
-    def predict(self, x, num_periods=60, temperature=0.0, top_k=None, top_p=None):
+    DECODINGS = ("median", "argmax")
+
+    def predict(self, x, num_periods=60, decoding="median", temperature=0.0, top_k=None, top_p=None):
         """
         Autoregressive rollout: predict one step, append it to the context,
         and repeat for `num_periods` steps. The model only ever sees its own
@@ -161,14 +163,23 @@ class Learner():
                 Contexts longer than the model's context window are truncated
                 to the most recent `context_window` points.
             num_periods: number of future steps to predict.
-            temperature: decoding temperature. 0.0 (default) is greedy/argmax
-                and deterministic; >0.0 samples from the model distribution.
+            decoding: deterministic rule used when temperature == 0.
+                "median" (default): the token where the cumulative probability
+                    first reaches 0.5. Robust when the distribution has a sharp
+                    spike on "repeat last value" plus probability mass spread
+                    over many "move" tokens.
+                "argmax": the single most likely token. Tends to lock onto the
+                    "repeat last value" spike and roll out a flat line.
+            temperature: 0.0 (default) uses `decoding`; >0.0 samples from the
+                model distribution instead (stochastic).
             top_k: if set (with temperature > 0), sample only from the top k tokens.
             top_p: if set (with temperature > 0), nucleus sampling.
 
         Returns:
             numpy array of shape (batch, num_periods) in the original value scale.
         """
+        if decoding not in self.DECODINGS:
+            raise ValueError(f"decoding must be one of {self.DECODINGS}, got {decoding!r}.")
         self.model.eval()
 
         # Convert to torch and add batch dim if needed
@@ -226,9 +237,12 @@ class Learner():
 
                 logits = self.model(x_dig, metadata, attention_mask=attention_mask)  # (batch_size, vocab_size)
 
-                if temperature == 0:
-                    # Greedy decoding
+                if temperature == 0 and decoding == "argmax":
                     yhat_token = torch.argmax(logits, dim=-1).unsqueeze(-1)
+                elif temperature == 0:
+                    # Median token: first index where the CDF reaches 0.5
+                    cdf = torch.cumsum(torch.softmax(logits.float(), dim=-1), dim=-1)
+                    yhat_token = (cdf < 0.5).sum(dim=-1, keepdim=True).clamp(max=logits.size(-1) - 1)
                 else:
                     logits = logits / temperature
 
@@ -259,8 +273,8 @@ class Learner():
         return x[:, input_length:].cpu().numpy()
 
     def forecast(self, context, horizon):
-        """Benchmark interface: deterministic (greedy) rollout of `horizon` steps."""
-        return self.predict(context, num_periods=horizon, temperature=0.0)
+        """Benchmark interface: deterministic median-decoded rollout of `horizon` steps."""
+        return self.predict(context, num_periods=horizon, decoding="median", temperature=0.0)
 
     def save_model(self, filename="model.safetensors"):
         from safetensors.torch import save_model

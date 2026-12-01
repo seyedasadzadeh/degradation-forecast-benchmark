@@ -9,6 +9,7 @@ from src.model import DegradationTransformer
 from src.preprocessing import TimeSeriesDataset
 from src.preprocessing import VariableContextTimeSeriesDataset
 from src.preprocessing import WindowNormalizer
+from src.preprocessing import UniformDigitizer
 from src.preprocessing import context_metadata
 
 from safetensors.torch import load_model
@@ -288,9 +289,62 @@ def test_forecast_metrics_uses_sliding_windows_and_reports_errors():
     assert metrics["per_horizon_mse"].shape == (2,)
 
 
-def test_learner_forecast_is_greedy_rollout():
+def test_learner_forecast_is_median_rollout():
     torch.manual_seed(0)
     model = DegradationTransformer(vocab_size=32, context_window=4, embedding_dim=16, num_heads=4, num_blocks=1, metadata_dim=6)
     learner = Learner(model, optim=None, loss_func=None, train_loader=None, test_loader=None, cbs=[], device="cpu")
     x = np.array([[0, 1, 2, 3], [3, 2, 2, 1]], dtype=np.float32)
-    assert np.array_equal(learner.forecast(x, 5), learner.predict(x, num_periods=5, temperature=0.0))
+    assert np.array_equal(learner.forecast(x, 5), learner.predict(x, num_periods=5, decoding="median", temperature=0.0))
+
+
+def test_uniform_digitizer_round_trip():
+    digitizer = UniformDigitizer(vocab_size=1000, min_val=0, max_val=1.3)
+    tokens = np.arange(1000)
+    centres = digitizer.de_digitize_np(tokens)
+    # every bin centre maps back to its own token
+    assert np.array_equal(digitizer.digitize_np(centres), tokens)
+    # decoding error is at most half a bin
+    values = np.random.default_rng(0).uniform(0, 1.3, 10_000)
+    assert np.abs(digitizer.de_digitize_np(digitizer.digitize_np(values)) - values).max() <= digitizer.bin_width / 2 + 1e-9
+    # torch and numpy decoders agree
+    assert np.allclose(digitizer.de_digitize_torch(torch.tensor(tokens)).numpy(), centres, atol=1e-6)
+
+
+class _FixedLogitsModel(torch.nn.Module):
+    """Always returns the same next-token logits; for testing decoding rules."""
+
+    def __init__(self, probs):
+        super().__init__()
+        self.vocab_size = len(probs)
+        self.context_window = 4
+        self.metadata_dim = 0
+        self.register_buffer("logits", torch.log(torch.tensor(probs, dtype=torch.float32)))
+
+    def forward(self, x, metadata=None, attention_mask=None):
+        return self.logits.expand(x.shape[0], -1)
+
+
+def test_median_decoding_ignores_single_spike():
+    # 40% spike on token 2, 60% spread evenly over tokens 6..9: argmax picks 2, median picks 6 (CDF: 0.40 up to token 5, 0.55 at token 6)
+    probs = np.full(10, 1e-6)
+    probs[2] = 0.4
+    probs[6:10] = 0.15
+    probs = probs / probs.sum()
+    digitizer = UniformDigitizer(vocab_size=10, min_val=0, max_val=1.3)
+    learner = Learner(_FixedLogitsModel(probs), optim=None, loss_func=None, train_loader=None,
+                      test_loader=None, cbs=[], device="cpu", digitizer=digitizer)
+    x = np.array([[0.0, 0.5, 0.8, 1.0]], dtype=np.float32)  # normalized window = itself
+    argmax = learner.predict(x, num_periods=1, decoding="argmax")
+    median = learner.predict(x, num_periods=1, decoding="median")
+    assert np.isclose(argmax[0, 0], digitizer.de_digitize_np(2), atol=1e-5)
+    assert np.isclose(median[0, 0], digitizer.de_digitize_np(6), atol=1e-5)
+
+
+def test_predict_rejects_unknown_decoding():
+    model = DegradationTransformer(vocab_size=32, context_window=4, embedding_dim=16, num_heads=4, num_blocks=1, metadata_dim=6)
+    learner = Learner(model, optim=None, loss_func=None, train_loader=None, test_loader=None, cbs=[], device="cpu")
+    try:
+        learner.predict(np.zeros((1, 4), dtype=np.float32), num_periods=1, decoding="mean")
+    except ValueError:
+        return
+    raise AssertionError("expected ValueError")
