@@ -165,8 +165,9 @@ python scripts/build_training_corpus.py --n-synthetic 5000 --episode-length 120 
 ```
 
 **Versioning.** `GENERATOR_VERSION` in `src/generation.py` identifies the generator behaviour
-(v1: original corpus; v2: no running maximum after noise, random shocks excluded; v3: the
-mechanisms marked above as new in v3, kernel compositions and end-of-life crops). The build
+(v1: original corpus; v2: no running maximum after noise, random shocks excluded; v3: + rest
+recovery, multi-stage battery fade, maintenance sawtooth, accelerating to failure, hidden onset,
+early improvement, mechanism crossover, kernel compositions, end-of-life crops). The build
 writes it and the SHA-256 of `degradation_episodes.npy` to `artifacts/corpus_diagnostics.json`.
 On W&B every corpus version carries the aliases `generator-v<N>` and `sha-<first 12 hex chars>`;
 each training run records the corpus hash and links the matching artifact as its input.
