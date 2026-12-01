@@ -4,6 +4,17 @@ Build the synthetic training corpus.
 
 Training data is synthetic only: the real episodes (scripts/build_real_episodes.py) are kept
 for out-of-distribution testing and are never mixed into the corpus.
+
+Two corpora are built with this script:
+  benchmark corpus (committed): 5,000 episodes, seed 42, split 80/20 into train and the
+      synthetic test set by src/benchmark.py
+  pre-training corpus (not committed, rebuilt deterministically, versioned on W&B):
+      python scripts/build_training_corpus.py --n-synthetic 50000 --seed 4242 \
+          --output pretraining_episodes.npy \
+          --metadata-output artifacts/pretraining/corpus_metadata.json \
+          --diagnostics-output artifacts/pretraining/corpus_diagnostics.json \
+          --wandb --artifact-name pretraining-corpus
+      Extra training episodes only; a different seed, so none of them is a benchmark test episode.
 """
 
 from __future__ import annotations
@@ -145,6 +156,8 @@ def build_parser():
     parser.add_argument("--wandb", action="store_true",
                         help="Upload the corpus as a new version of the W&B 'degradation-corpus' dataset artifact.")
     parser.add_argument("--wandb-project", default="degradation-forecast-benchmark")
+    parser.add_argument("--artifact-name", default="degradation-corpus",
+                        help='W&B dataset artifact; "pretraining-corpus" for the large pre-training corpus.')
     parser.add_argument("--description", default="", help="Description stored with the W&B artifact.")
     return parser
 
@@ -180,6 +193,7 @@ def main(argv=None):
             description=args.description,
             artifact_metadata={**diagnostics["build_config"], "n_episodes": int(episodes.shape[0])},
             aliases=[f"generator-v{GENERATOR_VERSION}"],
+            artifact_name=args.artifact_name,
         )
         print(f"Uploaded {artifact.name}")
 

@@ -13,6 +13,10 @@ models/
 # Corpus build scratch output
 artifacts/checks/
 
+# Large pre-training corpus: rebuilt deterministically (see scripts/build_training_corpus.py), versioned on W&B
+pretraining_episodes.npy
+artifacts/pretraining/
+
 # Python
 __pycache__/
 *.py[cod]

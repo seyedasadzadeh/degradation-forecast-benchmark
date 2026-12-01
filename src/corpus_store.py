@@ -13,6 +13,7 @@ import hashlib
 from pathlib import Path
 
 CORPUS_ARTIFACT = "degradation-corpus"
+PRETRAINING_ARTIFACT = "pretraining-corpus"
 REAL_ARTIFACT = "real-episodes"
 
 
@@ -65,15 +66,16 @@ def use_dataset_artifact(run, artifact_name, path, project, rebuild_hint=""):
 
 
 def log_corpus_artifact(episodes_path, metadata_path, diagnostics_path, project, description="",
-                        artifact_metadata=None, aliases=()):
-    """Upload the synthetic training corpus as a new version of the "degradation-corpus" artifact."""
-    return log_dataset_artifact(CORPUS_ARTIFACT, [episodes_path, metadata_path, diagnostics_path], project,
+                        artifact_metadata=None, aliases=(), artifact_name=CORPUS_ARTIFACT):
+    """Upload a synthetic corpus as a new version of the "degradation-corpus" artifact (or
+    `artifact_name`, e.g. "pretraining-corpus")."""
+    return log_dataset_artifact(artifact_name, [episodes_path, metadata_path, diagnostics_path], project,
                                 description=description, artifact_metadata=artifact_metadata,
                                 aliases=aliases, job_type="build-corpus")
 
 
-def use_corpus_artifact(run, episodes_path, project):
-    return use_dataset_artifact(run, CORPUS_ARTIFACT, episodes_path, project,
+def use_corpus_artifact(run, episodes_path, project, artifact_name=CORPUS_ARTIFACT):
+    return use_dataset_artifact(run, artifact_name, episodes_path, project,
                                 rebuild_hint="rebuild it with scripts/build_training_corpus.py --wandb")
 
 

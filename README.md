@@ -169,6 +169,18 @@ Rebuild (and upload as a new version of the `degradation-corpus` W&B dataset art
 python scripts/build_training_corpus.py --n-synthetic 5000 --episode-length 120 --seed 42 --wandb
 ```
 
+**Pre-training corpus.** A separate 50,000-episode corpus (generator v3, seed 4242) adds training data
+only; the benchmark corpus and its synthetic test split stay as they are. It is rebuilt
+deterministically rather than committed, and versioned on W&B as `pretraining-corpus`:
+
+```bash
+python scripts/build_training_corpus.py --n-synthetic 50000 --seed 4242 --output pretraining_episodes.npy \
+    --metadata-output artifacts/pretraining/corpus_metadata.json \
+    --diagnostics-output artifacts/pretraining/corpus_diagnostics.json --wandb --artifact-name pretraining-corpus
+```
+
+Set `PRETRAINING_CORPUS = Path("pretraining_episodes.npy")` in either notebook to add it to training.
+
 **Versioning.** `GENERATOR_VERSION` in `src/generation.py` identifies the generator behaviour
 (v1: original corpus; v2: no running maximum after noise, random shocks excluded; v3: + rest
 recovery, multi-stage battery fade, maintenance sawtooth, accelerating to failure, hidden onset,

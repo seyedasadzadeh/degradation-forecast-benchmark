@@ -27,6 +27,7 @@ SEED = 42
 TRAIN_FRACTION = 0.8
 
 SYNTHETIC_EPISODES_PATH = Path("degradation_episodes.npy")
+PRETRAINING_EPISODES_PATH = Path("pretraining_episodes.npy")  # optional extra training data, see load_pretraining_episodes
 REAL_EPISODES_PATH = Path("real_degradation_episodes.csv")
 REAL_EPISODES_RAW_SCALE_PATH = Path("real_degradation_episodes_non_normalized.csv")
 REAL_METADATA_PATH = Path("artifacts/real_corpus_metadata.json")
@@ -73,6 +74,18 @@ def load_real_episodes(path=REAL_EPISODES_PATH):
     if not path.exists():
         raise FileNotFoundError(f"{path} not found. Build it with scripts/build_real_episodes.py.")
     return _check_episodes(np.loadtxt(path, delimiter=",", skiprows=1, dtype=np.float32), str(path))
+
+
+def load_pretraining_episodes(path=PRETRAINING_EPISODES_PATH):
+    """The large synthetic pre-training corpus: extra *training* episodes only (built with a
+    different seed than the benchmark corpus, so the synthetic test split is untouched)."""
+    path = Path(path)
+    if not path.exists():
+        raise FileNotFoundError(
+            f"{path} not found. Build it with: python scripts/build_training_corpus.py --n-synthetic 50000 "
+            f"--seed 4242 --output {path} --metadata-output artifacts/pretraining/corpus_metadata.json "
+            "--diagnostics-output artifacts/pretraining/corpus_diagnostics.json")
+    return _check_episodes(np.load(path).astype(np.float32), str(path))
 
 
 def real_episodes_by_source(episodes, metadata_path=REAL_METADATA_PATH):
