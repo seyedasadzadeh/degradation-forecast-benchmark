@@ -1,21 +1,27 @@
 #!/usr/bin/env python3
 """
-Prepare C-MAPSS turbofan run-to-failure data for the degradation corpus.
+Prepare a C-MAPSS turbofan run-to-failure subset (train_FD00x.txt) for the real benchmark.
 
-Expected output schema:
-    engine_id,cycle,health_index
+Output schema (one row per engine and cycle):
+    engine_id,cycle,sensor_degradation
 
-For training files, each engine trajectory runs to failure. This script derives
-a simple health index from remaining useful life:
+The degradation signal is a composite of the sensors that drift as an engine degrades
+(default: sensors 2, 3, 4, 7, 11, 12, 15, 17, 20, 21). For every engine, each sensor is
+min-max scaled to [0, 1] and oriented so that degradation increases; the composite is
+their mean, lightly smoothed with a centered moving average. Each sensor is oriented per
+engine by the sign of its correlation with the cycle number: in FD003 the two fault modes
+(HPC and fan degradation) move some sensors in opposite directions, so one orientation per
+dataset would cancel the signal for one of the modes.
 
-    health_index = (max_cycle - cycle) / (max_cycle - 1)
+No running maximum is applied: it would turn sensor noise into flat plateaus followed by
+jumps (staircases), which no forecaster can predict from the context.
 
-So health starts near 1 and reaches 0 at failure. The source adapter later flips
-this decreasing health signal into increasing degradation.
+Use the single-operating-condition subsets (FD001, FD003). FD002/FD004 mix six operating
+conditions, which dominate the raw sensor values and would need per-condition
+normalization first.
 
-The same raw file can also be converted into a sensor-composite degradation
-index. This is not a label supplied by C-MAPSS; it is a richer proxy built from
-normalized sensor drift within each engine run.
+C-MAPSS also ships remaining-useful-life labels; those are a straight line by construction
+and are deliberately not used as a benchmark signal.
 """
 
 from __future__ import annotations
@@ -27,9 +33,11 @@ from pathlib import Path
 import numpy as np
 
 
-DEFAULT_OUTPUT = Path("data/processed/cmapss_fd001_health.csv")
-DEFAULT_SENSOR_OUTPUT = Path("data/processed/cmapss_fd001_sensor_degradation.csv")
 DEFAULT_SENSOR_NUMBERS = (2, 3, 4, 7, 11, 12, 15, 17, 20, 21)
+
+
+def default_output(dataset_id):
+    return Path(f"data/processed/cmapss_{dataset_id.lower()}_sensor_degradation.csv")
 
 
 def load_cmapss_train(path):
@@ -61,29 +69,10 @@ def _moving_average(values, window):
     return np.convolve(padded, kernel, mode="valid")
 
 
-def extract_health_rows(path, dataset_id="FD001"):
-    data = load_cmapss_train(path)
-    engine_ids = data[:, 0].astype(int)
-    cycles = data[:, 1].astype(int)
-
-    rows = []
-    for engine_id in np.unique(engine_ids):
-        mask = engine_ids == engine_id
-        engine_cycles = cycles[mask]
-        max_cycle = int(engine_cycles.max())
-        denom = max(max_cycle - 1, 1)
-        for cycle in sorted(engine_cycles):
-            health = (max_cycle - int(cycle)) / denom
-            rows.append(
-                {
-                    "engine_id": int(engine_id),
-                    "cycle": int(cycle),
-                    "health_index": float(np.clip(health, 0.0, 1.0)),
-                    "dataset_id": dataset_id,
-                    "max_cycle": max_cycle,
-                }
-            )
-    return rows
+def orient_increasing(signal, cycles):
+    """Flip `signal` if it falls over the run (negative correlation with the cycle number)."""
+    corr = np.corrcoef(signal, cycles)[0, 1]
+    return -signal if np.isfinite(corr) and corr < 0 else signal
 
 
 def extract_sensor_degradation_rows(
@@ -119,20 +108,14 @@ def extract_sensor_degradation_rows(
             span = np.nanmax(signal) - np.nanmin(signal)
             if not np.isfinite(span) or span <= 1e-12:
                 continue
-
-            if signal[-1] >= signal[0]:
-                degradation = (signal - np.nanmin(signal)) / span
-            else:
-                degradation = (np.nanmax(signal) - signal) / span
-            normalized_parts.append(degradation)
+            signal = orient_increasing(signal, engine_cycles)
+            normalized_parts.append((signal - np.nanmin(signal)) / span)
 
         if not normalized_parts:
             continue
 
         degradation_index = np.nanmean(np.stack(normalized_parts, axis=0), axis=0)
         degradation_index = _moving_average(degradation_index, smooth_window)
-        degradation_index = np.maximum.accumulate(degradation_index)
-        degradation_index = np.clip(degradation_index, 0.0, 1.0)
 
         for cycle, degradation in zip(engine_cycles, degradation_index):
             rows.append(
@@ -141,29 +124,9 @@ def extract_sensor_degradation_rows(
                     "cycle": int(cycle),
                     "sensor_degradation": float(degradation),
                     "dataset_id": dataset_id,
-                    "sensor_numbers": tuple(int(sensor) for sensor in sensor_numbers),
                 }
             )
     return rows
-
-
-def write_health_csv(rows, output_path):
-    output_path = Path(output_path)
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    rows = sorted(rows, key=lambda row: (row["engine_id"], row["cycle"]))
-
-    with open(output_path, "w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=["engine_id", "cycle", "health_index"])
-        writer.writeheader()
-        for row in rows:
-            writer.writerow(
-                {
-                    "engine_id": row["engine_id"],
-                    "cycle": row["cycle"],
-                    "health_index": row["health_index"],
-                }
-            )
-    return output_path
 
 
 def write_sensor_degradation_csv(rows, output_path):
@@ -185,20 +148,9 @@ def write_sensor_degradation_csv(rows, output_path):
     return output_path
 
 
-def prepare_cmapss_health(
-    train_path,
-    output_path=DEFAULT_OUTPUT,
-    dataset_id="FD001",
-):
-    rows = extract_health_rows(train_path, dataset_id=dataset_id)
-    if not rows:
-        raise ValueError("No C-MAPSS health rows were extracted.")
-    return write_health_csv(rows, output_path), rows
-
-
 def prepare_cmapss_sensor_degradation(
     train_path,
-    output_path=DEFAULT_SENSOR_OUTPUT,
+    output_path=None,
     dataset_id="FD001",
     sensor_numbers=DEFAULT_SENSOR_NUMBERS,
     smooth_window=5,
@@ -211,41 +163,31 @@ def prepare_cmapss_sensor_degradation(
     )
     if not rows:
         raise ValueError("No C-MAPSS sensor degradation rows were extracted.")
-    return write_sensor_degradation_csv(rows, output_path), rows
+    return write_sensor_degradation_csv(rows, output_path or default_output(dataset_id)), rows
 
 
 def build_parser():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--train-path", type=Path, required=True, help="Path to train_FD001.txt or another C-MAPSS train file.")
-    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT, help="Output CSV path.")
-    parser.add_argument("--dataset-id", default="FD001", help="C-MAPSS subset id, e.g. FD001.")
-    parser.add_argument("--signal", choices=["health", "sensor_degradation"], default="health")
-    parser.add_argument("--sensor", type=int, action="append", dest="sensors", help="1-based sensor number for sensor_degradation mode. Can be repeated.")
-    parser.add_argument("--smooth-window", type=int, default=5, help="Moving-average window for sensor_degradation mode.")
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--train-path", type=Path, required=True, help="Path to train_FD001.txt or train_FD003.txt.")
+    parser.add_argument("--dataset-id", default="FD001", help="C-MAPSS subset id, e.g. FD001 or FD003.")
+    parser.add_argument("--output", type=Path, default=None,
+                        help="Output CSV path (default: data/processed/cmapss_<id>_sensor_degradation.csv).")
+    parser.add_argument("--sensor", type=int, action="append", dest="sensors", help="1-based sensor number. Can be repeated.")
+    parser.add_argument("--smooth-window", type=int, default=5, help="Centered moving-average window.")
     return parser
 
 
 def main(argv=None):
-    parser = build_parser()
-    args = parser.parse_args(argv)
-    if args.signal == "health":
-        output_path, rows = prepare_cmapss_health(
-            train_path=args.train_path,
-            output_path=args.output,
-            dataset_id=args.dataset_id,
-        )
-        signal_name = "health"
-    else:
-        output_path, rows = prepare_cmapss_sensor_degradation(
-            train_path=args.train_path,
-            output_path=args.output,
-            dataset_id=args.dataset_id,
-            sensor_numbers=tuple(args.sensors or DEFAULT_SENSOR_NUMBERS),
-            smooth_window=args.smooth_window,
-        )
-        signal_name = "sensor degradation"
+    args = build_parser().parse_args(argv)
+    output_path, rows = prepare_cmapss_sensor_degradation(
+        train_path=args.train_path,
+        output_path=args.output,
+        dataset_id=args.dataset_id,
+        sensor_numbers=tuple(args.sensors or DEFAULT_SENSOR_NUMBERS),
+        smooth_window=args.smooth_window,
+    )
     engine_count = len({row["engine_id"] for row in rows})
-    print(f"Wrote {len(rows)} {signal_name} rows from {engine_count} engines to {output_path}")
+    print(f"Wrote {len(rows)} sensor degradation rows from {engine_count} engines to {output_path}")
 
 
 if __name__ == "__main__":

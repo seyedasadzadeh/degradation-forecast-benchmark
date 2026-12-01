@@ -29,6 +29,16 @@ TRAIN_FRACTION = 0.8
 SYNTHETIC_EPISODES_PATH = Path("degradation_episodes.npy")
 REAL_EPISODES_PATH = Path("real_degradation_episodes.csv")
 REAL_EPISODES_RAW_SCALE_PATH = Path("real_degradation_episodes_non_normalized.csv")
+REAL_METADATA_PATH = Path("artifacts/real_corpus_metadata.json")
+REAL_DIAGNOSTICS_PATH = Path("artifacts/real_corpus_diagnostics.json")
+
+# Short display names of the real sources, in benchmark order
+REAL_SOURCE_NAMES = {
+    "nasa_battery_capacity": "nasa battery",
+    "calce_cs2_battery_capacity": "calce battery",
+    "cmapss_fd001_sensor_degradation": "cmapss fd001",
+    "cmapss_fd003_sensor_degradation": "cmapss fd003",
+}
 
 
 # ---------------------------------------------------------------------------
@@ -60,6 +70,24 @@ def load_real_episodes(path=REAL_EPISODES_PATH):
     return _check_episodes(np.loadtxt(path, delimiter=",", skiprows=1, dtype=np.float32), str(path))
 
 
+def real_episodes_by_source(episodes, metadata_path=REAL_METADATA_PATH):
+    """Split the real episodes into {display name: episodes}, one entry per source.
+
+    Score every source separately: the sources differ in size (4 to 100 units) and
+    difficulty, so a single pooled number is dominated by the largest source.
+    """
+    import json
+
+    metadata = json.loads(Path(metadata_path).read_text())
+    if len(metadata) != len(episodes):
+        raise ValueError(f"{metadata_path} describes {len(metadata)} episodes, got {len(episodes)}. "
+                         "Rebuild both with scripts/build_real_episodes.py.")
+    sources = np.array([item["source_name"] for item in metadata])
+    names = list(dict.fromkeys(sources))
+    names.sort(key=lambda name: list(REAL_SOURCE_NAMES).index(name) if name in REAL_SOURCE_NAMES else len(REAL_SOURCE_NAMES))
+    return {REAL_SOURCE_NAMES.get(name, name): episodes[sources == name] for name in names}
+
+
 def train_test_split(episodes, train_fraction=TRAIN_FRACTION, seed=SEED):
     """Deterministic episode-level split (no window from a test episode is ever trained on)."""
     rng = np.random.default_rng(seed)
@@ -73,7 +101,8 @@ def load_benchmark_data():
     Returns a dict with:
         train: synthetic training episodes (the only data any model is fit on)
         test:  held-out synthetic episodes (in-distribution evaluation)
-        real:  NASA battery + C-MAPSS episodes (out-of-distribution evaluation, never trained on)
+        real:  NASA + CALCE battery and C-MAPSS FD001/FD003 episodes (out-of-distribution
+               evaluation, never trained on); split them by source with real_episodes_by_source
     """
     train, test = train_test_split(load_synthetic_episodes())
     return {"train": train, "test": test, "real": load_real_episodes()}
@@ -161,8 +190,12 @@ def plot_error_by_horizon(results, metric="per_horizon_mae", axes=None):
     import matplotlib.pyplot as plt
 
     if axes is None:
-        _, axes = plt.subplots(1, len(results), figsize=(6 * len(results), 4), squeeze=False)
-        axes = axes[0]
+        ncols = min(3, len(results))
+        nrows = -(-len(results) // ncols)
+        fig, axes = plt.subplots(nrows, ncols, figsize=(6 * ncols, 4 * nrows), squeeze=False)
+        for ax in axes.ravel()[len(results):]:
+            fig.delaxes(ax)
+        axes = axes.ravel()
     for ax, (data_name, by_model) in zip(axes, results.items()):
         for model_name, m in by_model.items():
             ax.plot(np.arange(1, len(m[metric]) + 1), m[metric], label=model_name)

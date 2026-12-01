@@ -1,6 +1,6 @@
 import numpy as np
 
-from src.real_datasets import CMAPSSTurbofanHealthSource
+from src.real_datasets import CALCEBatteryCapacitySource
 from src.real_datasets import CMAPSSTurbofanSensorSource
 from src.real_datasets import NASABatteryCapacitySource
 
@@ -18,7 +18,7 @@ def test_nasa_battery_capacity_source_loads_processed_local_csv(tmp_path):
         encoding="utf-8",
     )
 
-    source = NASABatteryCapacitySource(path=path, episode_length=5)
+    source = NASABatteryCapacitySource(path=path, episode_length=5, alignment="truncate")
     episodes, metadata = source.load()
 
     assert episodes.shape == (2, 5)
@@ -61,30 +61,6 @@ def test_nasa_battery_capacity_source_supports_custom_processed_schema(tmp_path)
     }
 
 
-def test_cmapss_turbofan_health_source_loads_processed_local_csv(tmp_path):
-    path = tmp_path / "cmapss_fd001_health.csv"
-    path.write_text(
-        "engine_id,cycle,health_index\n"
-        "1,1,1.0\n"
-        "1,2,0.5\n"
-        "1,3,0.0\n"
-        "2,1,1.0\n"
-        "2,2,0.0\n",
-        encoding="utf-8",
-    )
-
-    source = CMAPSSTurbofanHealthSource(path=path, episode_length=4)
-    episodes, metadata = source.load()
-
-    assert episodes.shape == (2, 4)
-    assert np.allclose(episodes[:, 0], 0)
-    assert np.all(episodes[:, -1] > episodes[:, 1])
-    assert {item["domain"] for item in metadata} == {"turbofan"}
-    assert {item["source_type"] for item in metadata} == {"real_simulated"}
-    assert {item["parent_mechanism"] for item in metadata} == {"turbofan_degradation"}
-    assert all("C-MAPSS" in item["citation"] for item in metadata)
-
-
 def test_cmapss_turbofan_sensor_source_loads_processed_local_csv(tmp_path):
     path = tmp_path / "cmapss_fd001_sensor_degradation.csv"
     path.write_text(
@@ -97,7 +73,7 @@ def test_cmapss_turbofan_sensor_source_loads_processed_local_csv(tmp_path):
         encoding="utf-8",
     )
 
-    source = CMAPSSTurbofanSensorSource(path=path, episode_length=4)
+    source = CMAPSSTurbofanSensorSource(path=path, episode_length=4, alignment="truncate")
     episodes, metadata = source.load()
 
     assert episodes.shape == (2, 4)
@@ -106,3 +82,38 @@ def test_cmapss_turbofan_sensor_source_loads_processed_local_csv(tmp_path):
     assert {item["observed_variable"] for item in metadata} == {"sensor_degradation"}
     assert {item["mechanism"] for item in metadata} == {"cmapss_fd001_sensor_degradation"}
     assert all(item["monotonic_expected"] is False for item in metadata)
+
+
+def test_cmapss_source_keeps_last_cycles_before_failure(tmp_path):
+    path = tmp_path / "cmapss_fd003_sensor_degradation.csv"
+    lines = ["engine_id,cycle,sensor_degradation"]
+    lines += [f"1,{c},{c / 10}" for c in range(1, 11)]       # 10 cycles
+    lines += [f"2,{c},{(c / 6) ** 2}" for c in range(1, 7)]  # 6 cycles
+    lines += [f"3,{c},{c}" for c in range(1, 4)]             # 3 cycles: too short, dropped
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    source = CMAPSSTurbofanSensorSource(path=path, episode_length=5, name="cmapss_fd003_sensor_degradation",
+                                        normalize=False)
+    episodes, metadata = source.load()
+
+    assert episodes.shape == (2, 5)
+    assert np.allclose(episodes[0], [0.6, 0.7, 0.8, 0.9, 1.0])  # last 5 cycles, original step
+    assert [item["episode_id"] for item in metadata] == ["1", "2"]
+    assert {item["source_name"] for item in metadata} == {"cmapss_fd003_sensor_degradation"}
+    assert {item["alignment"] for item in metadata} == {"last"}
+
+
+def test_battery_sources_resample_each_whole_life(tmp_path):
+    path = tmp_path / "calce.csv"
+    lines = ["cell_id,cycle,capacity"]
+    lines += [f"CS2_35,{c},{1.1 - c * 0.01}" for c in range(9)]   # 9 cycles
+    lines += [f"CS2_36,{c},{1.1 - c * 0.02}" for c in range(5)]   # 5 cycles
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    episodes, metadata = CALCEBatteryCapacitySource(path=path, episode_length=5).load()
+
+    assert episodes.shape == (2, 5)
+    # both cells span their whole life: start at 0 and end at the maximum of the scale
+    assert np.allclose(episodes[:, 0], 0) and np.allclose(episodes[:, -1], episodes.max())
+    assert [item["episode_id"] for item in metadata] == ["CS2_35", "CS2_36"]
+    assert all("CALCE" in item["citation"] for item in metadata)

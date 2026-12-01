@@ -10,8 +10,9 @@ ipykernel
 pandas>=2.0.0
 plotly
 
-# Data preparation: scripts/prepare_nasa_battery.py reads NASA .mat files
+# Data preparation: NASA .mat files (prepare_nasa_battery.py), CALCE .xlsx files (prepare_calce_battery.py)
 scipy
+openpyxl
 
 # Optional experiment tracking (WandBCallback / MLflowCallback in src/callbacks.py)
 wandb

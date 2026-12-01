@@ -99,6 +99,39 @@ def real_source_metadata(
     return metadata
 
 
+ALIGNMENTS = ("truncate", "resample_each", "last")
+
+
+def _align_series(rows, alignment="truncate", episode_length=None):
+    """Turn variable-length series into one (n_series, length) array.
+
+    truncate:       cut every series to the shortest one (from the start); the result is
+                    resampled to episode_length afterwards.
+    resample_each:  resample each whole series to episode_length points (one episode = one
+                    unit's full life, whatever its length).
+    last:           keep the last episode_length points of each series at their original
+                    time step (one episode = the end of life before failure); series
+                    shorter than that are dropped.
+
+    Returns (episodes, kept): kept are the indices of the series in `rows` that were used.
+    """
+    if alignment not in ALIGNMENTS:
+        raise ValueError(f"alignment must be one of {ALIGNMENTS}, got {alignment!r}.")
+    if alignment == "truncate":
+        min_length = min(len(row) for row in rows)
+        return np.stack([row[:min_length] for row in rows], axis=0), list(range(len(rows)))
+    if episode_length is None:
+        raise ValueError(f"alignment={alignment!r} requires episode_length.")
+    episode_length = int(episode_length)
+    if alignment == "resample_each":
+        return (np.stack([_resample_episodes(row[None, :], episode_length)[0] for row in rows], axis=0),
+                list(range(len(rows))))
+    kept = [i for i, row in enumerate(rows) if len(row) >= episode_length]
+    if not kept:
+        raise ValueError(f"No series has at least {episode_length} points.")
+    return np.stack([rows[i][-episode_length:] for i in kept], axis=0), kept
+
+
 @dataclass(frozen=True)
 class DegradationDatasetSource:
     name: str
@@ -172,6 +205,8 @@ class CSVDatasetSource(DegradationDatasetSource):
     delimiter: str = ","
     parameters: dict | None = None
     covariates: dict | None = None
+    # How series of different lengths become equal-length episodes (see _align_series).
+    alignment: str = "truncate"
 
     def load(self):
         if self.value_column is None:
@@ -198,10 +233,9 @@ class CSVDatasetSource(DegradationDatasetSource):
                 group = group[order]
             rows.append(np.asarray(group[self.value_column], dtype=np.float64))
 
-        min_length = min(len(row) for row in rows)
-        episodes = np.stack([row[:min_length] for row in rows], axis=0)
+        episodes, kept = _align_series(rows, self.alignment, self.episode_length)
         prepared, metadata = self._prepare(episodes, parameters=self.parameters, covariates=self.covariates)
-        for item, episode_id in zip(metadata, np.unique(ids)):
+        for item, episode_id in zip(metadata, np.unique(ids)[kept]):
             item["episode_id"] = str(episode_id)
         return prepared, metadata
 
