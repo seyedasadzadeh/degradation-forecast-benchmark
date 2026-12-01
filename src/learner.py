@@ -13,6 +13,9 @@ class Learner():
         # move model to device
         self.model = model.to(self.device)
         self.optim = optim
+        # Losses with buffers (e.g. DistanceWeightedCELoss.weights) must live on the same device
+        if isinstance(loss_func, torch.nn.Module):
+            loss_func = loss_func.to(self.device)
         self.loss_func = loss_func
         self.train_loader = train_loader
         self.test_loader = test_loader

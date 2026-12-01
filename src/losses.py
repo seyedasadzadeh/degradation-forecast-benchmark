@@ -38,7 +38,7 @@ class DistanceWeightedCELoss(nn.Module):
         logits:  (batch, vocab_size)
         targets: (batch,) — true token indices (long)
         """
-        sample_weights = self.weights[targets]          # (batch,)
+        sample_weights = self.weights.to(targets.device)[targets]  # (batch,)
         ce = F.cross_entropy(logits, targets, reduction="none")  # (batch,)
         return (sample_weights * ce).mean()
 
