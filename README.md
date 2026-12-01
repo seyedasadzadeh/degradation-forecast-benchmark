@@ -21,7 +21,7 @@ All settings are defined in [`src/benchmark.py`](src/benchmark.py):
 | split | 80/20 by episode, seed 42 |
 | train | 4,000 synthetic episodes |
 | in-distribution test | 1,000 held-out synthetic episodes |
-| out-of-distribution test | 208 real episodes from 4 sources, scored per source, never trained on |
+| out-of-distribution test | 544 real episodes from 9 sources, scored per source, never trained on |
 
 Metrics (from [`src/evaluation.py`](src/evaluation.py)) are computed over every sliding
 window: MAE, RMSE, bias, final-step MAE/RMSE, slope error, and MAE/MSE at each forecast step.
@@ -76,6 +76,9 @@ error, codebook usage, and the oracle floor (the true future tokens decoded and 
 Run `corpus-v2-baseline`: 1 training epoch, vocab 1000, median decoding, generator-v2 corpus,
 real data v2, all windows. Errors are in the benchmark value scale (0-15); lower is better.
 
+> These numbers predate generator v3 and real data v3 (5 new real sources) and will be replaced
+> after both models are retrained.
+
 | dataset | windows | model | MAE | final-step MAE | bias |
 |---|---|---|---|---|---|
 | synthetic test | 11,000 | last value | 0.890 | 1.838 | -0.852 |
@@ -123,12 +126,13 @@ The benchmark data is committed, so no download is needed:
 | file | contents |
 |---|---|
 | `degradation_episodes.npy` | 5,000 synthetic episodes x 120 steps (generator v2) |
-| `real_degradation_episodes.csv` | 208 real episodes x 120 steps (real data v2), same 0-15 scale as the synthetic data |
+| `real_degradation_episodes.csv` | 544 real episodes x 120 steps (real data v3), same 0-15 scale as the synthetic data |
 | `real_degradation_episodes_non_normalized.csv` | the same real episodes in original units (plotting only) |
 | `artifacts/corpus_metadata.json` | per-episode mechanism and parameters for the synthetic corpus |
 | `artifacts/real_corpus_metadata.json` | per-episode source info for the real data |
 | `artifacts/real_corpus_diagnostics.json` | real data version, per-source counts, SHA-256 |
-| `data/processed/*.csv` | per-cycle NASA / CALCE battery capacity and C-MAPSS FD001 / FD003 sensor series the real episodes are built from |
+| `data/processed/*.csv` | per-unit series (battery capacity, turbofan sensors, crack length, fuel-cell voltage, bearing vibration) the real episodes are built from |
+| `artifacts/coverage_report.json` | how close each real source is to the synthetic corpus (`scripts/coverage_report.py`) |
 
 ### Synthetic corpus
 
@@ -174,40 +178,47 @@ each training run records the corpus hash and links the matching artifact as its
 
 ### Real data
 
-Real episodes are evaluation data only. Each unit (battery cell or engine) becomes one episode:
+Real episodes are evaluation data only. Each unit becomes one episode:
 
-| source | units | signal | episode |
-|---|---|---|---|
-| `nasa battery` | 4 cells (B0005, B0006, B0007, B0018) | discharge capacity | whole life (132-168 cycles) resampled to 120 points |
-| `calce battery` | 4 cells (CS2_35 ... CS2_38) | discharge capacity | whole life (900-1,043 cycles) resampled to 120 points |
-| `cmapss fd001` | 100 engines | sensor composite | last 120 cycles before failure, one point per cycle |
-| `cmapss fd003` | 100 engines | sensor composite | last 120 cycles before failure, one point per cycle |
+| source | units | signal | episode | corpus coverage | blind |
+|---|---|---|---|---|---|
+| `nasa battery` | 4 cells (B0005/6/7/18) | discharge capacity | whole life (132-168 cycles) resampled | covered | no |
+| `calce battery` | 4 cells (CS2_35-38) | discharge capacity | whole life (900-1,043 cycles) resampled | covered | no |
+| `matr battery` | 124 LFP cells (Severson 2019) | discharge capacity | whole life (150-2,300 cycles) resampled | covered | **yes** |
+| `tongji battery` | 117 NCA / NCM cells (Zhu 2022) | discharge capacity | whole life (>= 120 cycles) resampled | covered | **yes** |
+| `cmapss fd001` / `fd003` | 100 + 100 engines | sensor composite | last 120 cycles before failure | covered | no |
+| `virkler crack` | 68 aluminium specimens | crack length | whole test on a uniform cycle grid | covered | **yes** |
+| `fuel cell` | 10 cell voltages, 2 stacks (PHM 2014) | voltage | whole ~1,000 h test resampled | covered | no |
+| `femto bearing` | 17 bearings (PRONOSTIA) | vibration RMS | whole run to failure resampled | partly | no |
 
-The C-MAPSS signal averages 10 sensors that drift with degradation (each min-max scaled per
-engine and oriented to rise, then a 5-cycle moving average). It is not passed through a running
-maximum, which would turn sensor noise into unforecastable staircases. The remaining-useful-life
-label C-MAPSS also provides is a straight line by construction and is not used. The other NASA
-cells are not used either: they are short (4-112 cycles) or have capacity dropouts and protocol
-changes mid-run.
+* **Coverage** says whether the source's phenomenon is represented in the synthetic corpus;
+  `scripts/coverage_report.py` measures it as the nearest-neighbour distance of each window to the corpus,
+  relative to held-out synthetic windows (FEMTO is the outlier: 3.6x, 27% of windows beyond the synthetic range).
+* **Blind** sources motivated no corpus mechanism; the others were looked at while designing generator v3
+  (recorded per episode as `motivated_mechanisms`). Notebooks report `real/blind` and `real/seen` separately.
+* Units with fewer measurements than the episode length are dropped, never upsampled. Not used: the C-MAPSS
+  remaining-useful-life label (a straight line by construction), the other 30 NASA cells (short or broken),
+  XJTU-SY bearings (no direct download).
 
-Raw downloads go to `data/raw/` (not tracked):
-
-* NASA batteries: `5. Battery Data Set.zip` from the [NASA PCoE repository](https://www.nasa.gov/intelligent-systems-division/discovery-and-systems-health/pcoe/pcoe-data-set-repository/), `.mat` files into `data/raw/nasa_battery/`
-* C-MAPSS: `6. Turbofan Engine Degradation Simulation Data Set.zip` from the same repository, `train_FD00x.txt` into `data/raw/cmapss/`
-* CALCE: `CS2_35.zip` ... `CS2_38.zip` from [CALCE battery data](https://calce.umd.edu/battery-data), one folder per cell in `data/raw/calce/`
+Raw downloads go to `data/raw/` (not tracked); each `scripts/prepare_*.py` docstring gives the source URL:
 
 ```bash
 python scripts/prepare_nasa_battery.py --input data/raw/nasa_battery/B00{05,06,07,18}.mat
-python scripts/prepare_calce_battery.py                     # needs openpyxl
+python scripts/prepare_calce_battery.py          # needs openpyxl
+python scripts/prepare_matr_battery.py           # needs h5py; ~8 GB of .mat files
+python scripts/prepare_tongji_battery.py
 python scripts/prepare_cmapss.py --train-path data/raw/cmapss/train_FD001.txt --dataset-id FD001
 python scripts/prepare_cmapss.py --train-path data/raw/cmapss/train_FD003.txt --dataset-id FD003
+python scripts/prepare_virkler.py                # needs rdata
+python scripts/prepare_fuel_cell.py
+python scripts/prepare_femto_bearing.py
 python scripts/build_real_episodes.py --episode-length 120 --wandb
 ```
 
-**Versioning.** `REAL_DATA_VERSION` in `scripts/build_real_episodes.py` identifies the build
-(v1: NASA + C-MAPSS FD001 remaining-useful-life label + running-max sensor composite from the
-first 128 cycles; v2: the sources above). `--wandb` uploads a new version of the `real-episodes`
-W&B dataset artifact with the aliases `real-v<N>` and `sha-<12 hex>`; training runs record the
+**Versioning.** `REAL_DATA_VERSION` in `scripts/build_real_episodes.py` identifies the build (v1: NASA + C-MAPSS
+FD001 remaining-useful-life label + running-max sensor composite; v2: running max and RUL label removed, FD003
+and CALCE added; v3: the sources above, with coverage and provenance). `--wandb` uploads a new version of the
+`real-episodes` W&B dataset artifact with the aliases `real-v<N>` and `sha-<12 hex>`; training runs record the
 real data version and hash and link the matching artifact as an input.
 
 ## Project structure

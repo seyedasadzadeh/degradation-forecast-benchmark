@@ -1,0 +1,72 @@
+{
+  "reference_windows": 20000,
+  "synthetic_test": {
+    "median_nn_distance": 0.03353331983089447,
+    "coverage_ratio": 1.0,
+    "context_coverage_ratio": 1.0,
+    "share_beyond_test_p95": 0.05
+  },
+  "nasa battery": {
+    "windows": 44,
+    "median_nn_distance": 0.03446560353040695,
+    "coverage_ratio": 1.027801752090454,
+    "context_coverage_ratio": 1.2781108617782593,
+    "share_beyond_test_p95": 0.0
+  },
+  "calce battery": {
+    "windows": 44,
+    "median_nn_distance": 0.061501335352659225,
+    "coverage_ratio": 1.8340365886688232,
+    "context_coverage_ratio": 1.3801192045211792,
+    "share_beyond_test_p95": 0.0
+  },
+  "matr battery": {
+    "windows": 1364,
+    "median_nn_distance": 0.041196249425411224,
+    "coverage_ratio": 1.228516936302185,
+    "context_coverage_ratio": 0.45606133341789246,
+    "share_beyond_test_p95": 0.0
+  },
+  "tongji battery": {
+    "windows": 1287,
+    "median_nn_distance": 0.009512051939964294,
+    "coverage_ratio": 0.2836597263813019,
+    "context_coverage_ratio": 0.26460933685302734,
+    "share_beyond_test_p95": 0.0
+  },
+  "cmapss fd001": {
+    "windows": 1100,
+    "median_nn_distance": 0.049630120396614075,
+    "coverage_ratio": 1.4800240993499756,
+    "context_coverage_ratio": 1.7759941816329956,
+    "share_beyond_test_p95": 0.0
+  },
+  "cmapss fd003": {
+    "windows": 1100,
+    "median_nn_distance": 0.04325844347476959,
+    "coverage_ratio": 1.2900137901306152,
+    "context_coverage_ratio": 1.532820701599121,
+    "share_beyond_test_p95": 0.0
+  },
+  "virkler crack": {
+    "windows": 748,
+    "median_nn_distance": 0.015498706139624119,
+    "coverage_ratio": 0.4621882438659668,
+    "context_coverage_ratio": 0.2815435528755188,
+    "share_beyond_test_p95": 0.0
+  },
+  "fuel cell": {
+    "windows": 110,
+    "median_nn_distance": 0.0629192441701889,
+    "coverage_ratio": 1.8763201236724854,
+    "context_coverage_ratio": 2.4121687412261963,
+    "share_beyond_test_p95": 0.0
+  },
+  "femto bearing": {
+    "windows": 187,
+    "median_nn_distance": 0.12194343656301498,
+    "coverage_ratio": 3.6364855766296387,
+    "context_coverage_ratio": 3.4947030544281006,
+    "share_beyond_test_p95": 0.26737967914438504
+  }
+}

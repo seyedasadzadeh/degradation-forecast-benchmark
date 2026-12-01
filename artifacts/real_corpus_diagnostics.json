@@ -1,34 +1,107 @@
 {
-  "real_data_version": 2,
-  "episodes_sha256": "12b46eb187e4260c48cdcd5c05a877706c5838a82090882e4d110fa5e0d0115a",
-  "n_episodes": 208,
+  "real_data_version": 3,
+  "episodes_sha256": "3c852c99ff5af53becf12731c0a1d59d8ffde5b72d1e7847de9f93e2b3912ca1",
+  "n_episodes": 544,
   "episode_length": 120,
   "counts": {
     "nasa_battery_capacity": 4,
     "calce_cs2_battery_capacity": 4,
+    "matr_lfp_battery_capacity": 124,
+    "tongji_battery_capacity": 117,
     "cmapss_fd001_sensor_degradation": 100,
-    "cmapss_fd003_sensor_degradation": 100
+    "cmapss_fd003_sensor_degradation": 100,
+    "virkler_crack_growth": 68,
+    "phm2014_fuel_cell_voltage": 10,
+    "femto_bearing_vibration": 17
   },
   "sources": {
     "nasa_battery_capacity": {
       "path": "data/processed/nasa_battery_capacity.csv",
       "alignment": "resample_each",
-      "citation": "NASA Ames Prognostics Center of Excellence Battery Data Set"
+      "citation": "NASA Ames Prognostics Center of Excellence Battery Data Set",
+      "coverage": "covered",
+      "motivated_mechanisms": [
+        "battery_rest_recovery"
+      ],
+      "blind": false
     },
     "calce_cs2_battery_capacity": {
       "path": "data/processed/calce_cs2_capacity.csv",
       "alignment": "resample_each",
-      "citation": "CALCE Battery Research Group, University of Maryland: CS2 cells"
+      "citation": "CALCE Battery Research Group, University of Maryland: CS2 cells",
+      "coverage": "covered",
+      "motivated_mechanisms": [
+        "accelerating_to_failure",
+        "battery_multi_stage_fade"
+      ],
+      "blind": false
+    },
+    "matr_lfp_battery_capacity": {
+      "path": "data/processed/matr_lfp_capacity.csv",
+      "alignment": "resample_each",
+      "citation": "Severson et al. (2019), Data-driven prediction of battery cycle life before capacity degradation, Nature Energy 4, 383-391",
+      "coverage": "covered",
+      "motivated_mechanisms": [],
+      "blind": true
+    },
+    "tongji_battery_capacity": {
+      "path": "data/processed/tongji_capacity.csv",
+      "alignment": "resample_each",
+      "citation": "Zhu et al. (2022), Data-driven capacity estimation of commercial lithium-ion batteries from voltage relaxation, Nature Communications 13, 2261",
+      "coverage": "covered",
+      "motivated_mechanisms": [],
+      "blind": true
     },
     "cmapss_fd001_sensor_degradation": {
       "path": "data/processed/cmapss_fd001_sensor_degradation.csv",
       "alignment": "last",
-      "citation": "NASA C-MAPSS Jet Engine Simulated Data"
+      "citation": "NASA C-MAPSS Jet Engine Simulated Data",
+      "coverage": "covered",
+      "motivated_mechanisms": [
+        "accelerating_to_failure",
+        "two_stage_hidden_onset"
+      ],
+      "blind": false
     },
     "cmapss_fd003_sensor_degradation": {
       "path": "data/processed/cmapss_fd003_sensor_degradation.csv",
       "alignment": "last",
-      "citation": "NASA C-MAPSS Jet Engine Simulated Data"
+      "citation": "NASA C-MAPSS Jet Engine Simulated Data",
+      "coverage": "covered",
+      "motivated_mechanisms": [
+        "accelerating_to_failure",
+        "two_stage_hidden_onset"
+      ],
+      "blind": false
+    },
+    "virkler_crack_growth": {
+      "path": "data/processed/virkler_crack_growth.csv",
+      "alignment": "resample_each",
+      "citation": "Virkler, Hillberry and Goel (1979), The Statistical Nature of Fatigue Crack Propagation, J. Eng. Mater. Technol. 101, 148-153",
+      "coverage": "covered",
+      "motivated_mechanisms": [],
+      "blind": true
+    },
+    "phm2014_fuel_cell_voltage": {
+      "path": "data/processed/fuel_cell_voltage.csv",
+      "alignment": "resample_each",
+      "citation": "IEEE PHM 2014 Data Challenge, FCLAB Research Federation (UBFC)",
+      "coverage": "covered",
+      "motivated_mechanisms": [
+        "battery_rest_recovery",
+        "fuel_cell_reversible_degradation"
+      ],
+      "blind": false
+    },
+    "femto_bearing_vibration": {
+      "path": "data/processed/femto_bearing_rms.csv",
+      "alignment": "resample_each",
+      "citation": "Nectoux et al. (2012), PRONOSTIA: an experimental platform for bearings accelerated degradation tests, IEEE PHM 2012",
+      "coverage": "partly",
+      "motivated_mechanisms": [
+        "two_stage_hidden_onset"
+      ],
+      "blind": false
     }
   }
 }

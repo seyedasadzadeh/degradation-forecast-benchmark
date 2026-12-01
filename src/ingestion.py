@@ -108,7 +108,8 @@ def _align_series(rows, alignment="truncate", episode_length=None):
     truncate:       cut every series to the shortest one (from the start); the result is
                     resampled to episode_length afterwards.
     resample_each:  resample each whole series to episode_length points (one episode = one
-                    unit's full life, whatever its length).
+                    unit's full life, whatever its length); series shorter than episode_length
+                    are dropped rather than upsampled (interpolation would invent smoothness).
     last:           keep the last episode_length points of each series at their original
                     time step (one episode = the end of life before failure); series
                     shorter than that are dropped.
@@ -123,12 +124,11 @@ def _align_series(rows, alignment="truncate", episode_length=None):
     if episode_length is None:
         raise ValueError(f"alignment={alignment!r} requires episode_length.")
     episode_length = int(episode_length)
-    if alignment == "resample_each":
-        return (np.stack([_resample_episodes(row[None, :], episode_length)[0] for row in rows], axis=0),
-                list(range(len(rows))))
     kept = [i for i, row in enumerate(rows) if len(row) >= episode_length]
     if not kept:
         raise ValueError(f"No series has at least {episode_length} points.")
+    if alignment == "resample_each":
+        return np.stack([_resample_episodes(rows[i][None, :], episode_length)[0] for i in kept], axis=0), kept
     return np.stack([rows[i][-episode_length:] for i in kept], axis=0), kept
 
 
@@ -215,7 +215,8 @@ class CSVDatasetSource(DegradationDatasetSource):
                 episodes = episodes[1:]
             return self._prepare(episodes, parameters=self.parameters, covariates=self.covariates)
 
-        table = np.genfromtxt(self.path, delimiter=self.delimiter, names=True, dtype=None, encoding="utf-8")
+        table = np.genfromtxt(self.path, delimiter=self.delimiter, names=True, dtype=None, encoding="utf-8",
+                              comments=None)  # ids may contain "#"
         names = table.dtype.names or ()
         for column in [self.value_column, self.id_column]:
             if column is not None and column not in names:
@@ -275,3 +276,13 @@ def combine_degradation_corpora(*corpora):
         raise ValueError("All corpora must have the same episode length before combining.")
 
     return np.concatenate(episodes_parts, axis=0).astype(np.float32), metadata
+
+
+def rolling_median_inliers(values, window=15, threshold=0.04):
+    """Boolean mask of points within `threshold` of the centered rolling median of their
+    neighbours (used to drop interrupted or partial measurement cycles)."""
+    values = np.asarray(values, dtype=np.float64)
+    half = window // 2
+    padded = np.pad(values, half, mode="edge")
+    windows = np.lib.stride_tricks.sliding_window_view(padded, window)
+    return np.abs(values - np.median(windows, axis=1)) <= threshold

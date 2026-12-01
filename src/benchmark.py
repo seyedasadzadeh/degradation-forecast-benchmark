@@ -36,8 +36,13 @@ REAL_DIAGNOSTICS_PATH = Path("artifacts/real_corpus_diagnostics.json")
 REAL_SOURCE_NAMES = {
     "nasa_battery_capacity": "nasa battery",
     "calce_cs2_battery_capacity": "calce battery",
+    "matr_lfp_battery_capacity": "matr battery",
+    "tongji_battery_capacity": "tongji battery",
     "cmapss_fd001_sensor_degradation": "cmapss fd001",
     "cmapss_fd003_sensor_degradation": "cmapss fd003",
+    "virkler_crack_growth": "virkler crack",
+    "phm2014_fuel_cell_voltage": "fuel cell",
+    "femto_bearing_vibration": "femto bearing",
 }
 
 
@@ -86,6 +91,20 @@ def real_episodes_by_source(episodes, metadata_path=REAL_METADATA_PATH):
     names = list(dict.fromkeys(sources))
     names.sort(key=lambda name: list(REAL_SOURCE_NAMES).index(name) if name in REAL_SOURCE_NAMES else len(REAL_SOURCE_NAMES))
     return {REAL_SOURCE_NAMES.get(name, name): episodes[sources == name] for name in names}
+
+
+def real_episodes_by_provenance(episodes, metadata_path=REAL_METADATA_PATH):
+    """Split the real episodes into {"blind": ..., "seen": ...}.
+
+    "seen" sources motivated at least one synthetic-corpus mechanism (we looked at them while
+    designing the corpus); "blind" sources did not, so they are the fairer out-of-distribution
+    test. Recorded per episode by scripts/build_real_episodes.py.
+    """
+    import json
+
+    metadata = json.loads(Path(metadata_path).read_text())
+    blind = np.array([bool(item.get("blind", False)) for item in metadata])
+    return {"blind": episodes[blind], "seen": episodes[~blind]}
 
 
 def train_test_split(episodes, train_fraction=TRAIN_FRACTION, seed=SEED):

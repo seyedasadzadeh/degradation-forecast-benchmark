@@ -22,10 +22,17 @@ from __future__ import annotations
 
 import argparse
 import csv
+import sys
 import warnings
 from pathlib import Path
 
 import numpy as np
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from src.ingestion import rolling_median_inliers
 
 DEFAULT_RAW_DIR = Path("data/raw/calce")
 DEFAULT_OUTPUT = Path("data/processed/calce_cs2_capacity.csv")
@@ -63,11 +70,7 @@ def read_cell_cycles(cell_dir):
 
 def remove_outliers(values, window=15, threshold=0.04):
     """Boolean mask of points within `threshold` of the centered rolling median."""
-    values = np.asarray(values, dtype=np.float64)
-    half = window // 2
-    padded = np.pad(values, half, mode="edge")
-    median = np.array([np.median(padded[i:i + window]) for i in range(values.size)])
-    return np.abs(values - median) <= threshold
+    return rolling_median_inliers(values, window=window, threshold=threshold)
 
 
 def extract_cell_rows(cell_dir, cell_id=None, outlier_window=15, outlier_threshold=0.04):
