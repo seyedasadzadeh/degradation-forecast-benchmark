@@ -50,6 +50,27 @@ The trained `Learner` already implements `forecast` (autoregressive rollout; eac
 median of the predicted next-token distribution, see `Learner.predict(decoding=...)`). Two reference forecasters
 with no learning are included: `LastValueForecaster` and `LinearTrendForecaster`.
 
+## Patch transformer
+
+[`patch_model.ipynb`](patch_model.ipynb) trains a second model on the same benchmark. Instead of one token per
+value, each **8-point patch** of the curve is one token: the id of its nearest shape in a frozen codebook of
+1,024 shapes, learned by k-means from the synthetic training split
+([`src/patch_tokenizer.py`](src/patch_tokenizer.py), committed as `artifacts/tokenizers/patch8_k1024.npz`).
+The level is removed from the token and given to the model separately, so a shape means the same at any level.
+
+| | rollout transformer | patch transformer |
+|---|---|---|
+| token | one digitized value | one 8-point shape |
+| context | 80 tokens | 10 tokens + their (start, end) levels |
+| model | predicts the next value from the last position | GPT-style causal transformer, next-patch target at every position |
+| rollout steps for 30 points | 30 | 4 |
+| loss | distance-weighted CE over value bins | CE against a soft target shared with similar shapes |
+| decoding | median value token | shape with the minimum expected distance ("mbr") |
+
+`python scripts/evaluate_patch_tokenizer.py` checks a codebook before any training: patch reconstruction
+error, codebook usage, and the oracle floor (the true future tokens decoded and chained), which is
+0.10 MAE on the synthetic test and about 0.2 on the real sources for the committed codebook.
+
 ## Baseline results
 
 Run `corpus-v2-baseline`: 1 training epoch, vocab 1000, median decoding, generator-v2 corpus,
@@ -183,11 +204,13 @@ real data version and hash and link the matching artifact as an input.
 | `src/model.py` | `DegradationTransformer` (next-token classifier over a digitized series) |
 | `src/learner.py` | training loop (`fit`) and autoregressive rollout (`predict` / `forecast`) |
 | `src/preprocessing.py` | window normalization, digitizers, context metadata features, datasets |
-| `src/losses.py` | distance-weighted cross-entropy |
+| `src/losses.py` | distance-weighted cross-entropy; shape-aware cross-entropy for patch tokens |
 | `src/callbacks.py` | training progress plot, model saving, optional W&B / MLflow logging |
 | `src/generation.py` | synthetic degradation mechanisms and corpus diagnostics |
 | `src/ingestion.py`, `src/real_datasets.py` | loading real datasets into the episode format |
 | `src/corpus_store.py`, `src/model_store.py` | W&B versioning of the datasets; saving and loading trained models |
 | `scripts/` | data preparation and corpus build scripts |
 | `main.ipynb` | train and benchmark the rollout baseline |
+| `src/patch_tokenizer.py`, `src/patch_model.py`, `src/patch_learner.py` | patch tokenizer (codebook of shapes), patch transformer, its training data and rollout |
+| `patch_model.ipynb` | train and benchmark the patch transformer |
 | `test/` | unit tests |
