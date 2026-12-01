@@ -14,5 +14,5 @@ plotly
 scipy
 
 # Optional experiment tracking (WandBCallback / MLflowCallback in src/callbacks.py)
-# wandb
+wandb
 # mlflow

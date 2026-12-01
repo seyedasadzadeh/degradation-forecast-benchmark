@@ -97,56 +97,179 @@ class SaveModel(Callback):
         learner.save_model(self.file_name)
 
 class WandBCallback(Callback):
-    def __init__(self, update_freq=50):
-        self.update_freq = update_freq
-        self.train_losses = []
-        self.test_losses = []
+    """Track a training run in Weights & Biases.
+
+    Logs, against the global training step:
+      * train/loss          mean training loss over the last `log_every` batches
+      * train/lr            learning rate
+      * valid/loss          loss on the validation loader at every Learner.validate()
+      * train/interval_loss mean training loss since the previous validation
+    and, once per run:
+      * config: everything passed in `config`, plus model architecture, optimizer,
+        parameter count, loader sizes, git commit and whether the tree was dirty
+        (the uncommitted diff is uploaded as git_diff.patch)
+      * the trained model (weights + config, saved to `model_path`) as a versioned
+        W&B model artifact
+
+    The run is left open after fit (unless finish_on_fit=True) so benchmark results
+    can be attached to the same run with `log_benchmark_to_wandb` and figures with
+    `log_figure_to_wandb`; close it with `wandb.finish()`.
+    If a W&B run is already active, the callback logs into it instead of starting one.
+    """
+
+    def __init__(self, project="degradation-forecast-benchmark", config=None, name=None, tags=None,
+                 notes=None, model_path=None, artifact_name="rollout-transformer", log_every=50,
+                 finish_on_fit=False, **init_kwargs):
+        self.project = project
+        self.config = dict(config or {})
+        self.name = name
+        self.tags = list(tags or [])
+        self.notes = notes
+        self.model_path = model_path
+        self.artifact_name = artifact_name
+        self.log_every = int(log_every)
+        self.finish_on_fit = finish_on_fit
+        self.init_kwargs = init_kwargs
+        self.run = None
 
     def before_fit(self, learner):
         import wandb
-        self.run = wandb.init(project="degradation-forecast-benchmark",
-                   config = {
-                       'vocab_size': learner.model.vocab_size,
-                        'context_window': learner.model.context_window,
-                        'embedding_dim': learner.model.tpembed.token_embed.embedding_dim,
-                        'num_heads': learner.model.tbls_list[0].mha.num_heads,
-                        'num_blocks': len(learner.model.tbls_list),
-                        "learning_rate": learner.optim.param_groups[0]['lr'],
-                        "epochs": learner.num_epochs
-                        }
-                    )
-        self.run.log({"train_size": len(learner.train_loader), "test_size": len(learner.test_loader)})
-
+        self.run = wandb.run or wandb.init(project=self.project, name=self.name, tags=self.tags,
+                                           notes=self.notes, job_type="train", **self.init_kwargs)
+        model = learner.model
+        auto_config = {
+            "model/class": type(model).__name__,
+            "model/n_params": sum(p.numel() for p in model.parameters() if p.requires_grad),
+            "model/vocab_size": getattr(model, "vocab_size", None),
+            "model/context_window": getattr(model, "context_window", None),
+            "model/metadata_dim": getattr(model, "metadata_dim", None),
+            "model/use_padding": getattr(model, "use_padding", None),
+            "model/min_context_window": getattr(model, "min_context_window", None),
+            "num_epochs": learner.num_epochs,
+            "device": str(learner.device),
+            "loss": repr(learner.loss_func),
+            "digitizer": repr(learner.digitizer),
+            "train_batches_per_epoch": len(learner.train_loader),
+            "valid_batches": len(learner.test_loader),
+            **_git_info(),
+        }
+        if learner.optim is not None:
+            auto_config["optimizer"] = type(learner.optim).__name__
+            auto_config["optimizer/defaults"] = {k: v for k, v in learner.optim.defaults.items()
+                                                 if isinstance(v, (int, float, str, bool, tuple))}
+        self.run.config.update({**auto_config, **self.config}, allow_val_change=True)
+        if auto_config.get("git/dirty"):
+            _upload_git_diff(self.run)
+        self.run.define_metric("step")
+        for prefix in ("train/*", "valid/*"):
+            self.run.define_metric(prefix, step_metric="step")
+        self.run.define_metric("valid/loss", step_metric="step", summary="min")
+        self._recent = []
 
     def after_train_batch(self, learner):
-        if learner.train_idx % self.update_freq == 0:
-            self.train_losses = list(learner.train_losses)
-            self.run.log({"train_loss": self.train_losses[-1]})
+        self._recent.append(learner.last_train_loss)
+        if learner.step % self.log_every == 0:
+            self.run.log({
+                "step": learner.step,
+                "train/loss": float(np.mean(self._recent)),
+                "train/lr": learner.optim.param_groups[0]["lr"] if learner.optim is not None else None,
+                "train/epoch": learner.epoch + (learner.train_idx + 1) / len(learner.train_loader),
+            })
+            self._recent = []
 
-    def after_test_batch(self, learner):
-        if learner.test_idx % self.update_freq == 0:
-            self.test_losses = list(learner.test_losses)
-            self.run.log({"test_loss": self.test_losses[-1]})
-            
+    def after_validate(self, learner):
+        h = learner.history[-1]
+        self.run.log({"step": h["step"], "valid/loss": h["test_loss"], "train/interval_loss": h["train_loss"]})
 
-    def after_epoch(self, learner):
-        self.run.log({"last_test_loss": sum(self.test_losses[-50:]) / len(self.test_losses[-50:]), 
-                      "epoch": learner.epoch})
-    
     def after_fit(self, learner):
         import wandb
-        artifact = wandb.Artifact('degradation-transformer-model', type='model')
-        artifact.add_file('degradation_transformer_model.safetensors')
-        artifact.add_file('degradation_transformer_model_config.json')
-        digitizer_path = 'degradation_transformer_model_digitizer.npz'
-        if os.path.exists(digitizer_path):
-            artifact.add_file(digitizer_path)
-        self.run.log_artifact(artifact)
-        self.run.finish()
+        if self.model_path is not None:
+            from pathlib import Path
+            path = Path(self.model_path)
+            learner.save_model(str(path))  # make sure the uploaded files are from this run
+            final = learner.history[-1] if learner.history else {}
+            artifact = wandb.Artifact(self.artifact_name, type="model", metadata={
+                "final_step": final.get("step"), "final_valid_loss": final.get("test_loss"),
+                "model_path": str(path), **{k: v for k, v in self.run.config.items() if k.startswith("model/")},
+            })
+            for suffix in (".safetensors", "_config.json", "_digitizer.npz"):
+                f = Path(str(path).replace(".safetensors", suffix))
+                if f.exists():
+                    artifact.add_file(str(f))
+            self.run.log_artifact(artifact, aliases=["latest", self.run.name or self.run.id])
+        if learner.history:
+            self.run.summary["final/valid_loss"] = learner.history[-1]["test_loss"]
+            self.run.summary["final/step"] = learner.history[-1]["step"]
+        if self.finish_on_fit:
+            self.run.finish()
 
 
+def _git_info():
+    """Commit hash, branch and dirty flag of the repo this process runs in ({} outside git)."""
+    import subprocess
+
+    def git(*args):
+        return subprocess.run(["git", *args], capture_output=True, text=True, check=True).stdout.strip()
+
+    try:
+        return {
+            "git/commit": git("rev-parse", "HEAD"),
+            "git/branch": git("rev-parse", "--abbrev-ref", "HEAD"),
+            "git/dirty": bool(git("status", "--porcelain", "--untracked-files=no")),
+        }
+    except (OSError, subprocess.CalledProcessError):
+        return {}
 
 
+def _upload_git_diff(run):
+    """Save the uncommitted diff (tracked files, notebooks excluded) with the run."""
+    import subprocess
+    try:
+        diff = subprocess.run(["git", "diff", "HEAD", "--", ".", ":(exclude)*.ipynb"],
+                              capture_output=True, text=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return
+    path = os.path.join(run.dir, "git_diff.patch")
+    with open(path, "w") as f:
+        f.write(diff)
+    run.save(path, base_path=run.dir, policy="now")
+
+
+def log_benchmark_to_wandb(results, prefix="benchmark", run=None):
+    """Attach `benchmark.compare` results to the active W&B run.
+
+    Logs a table (one row per dataset x model with every scalar metric), puts each
+    scalar into the run summary as `<prefix>/<dataset>/<model>/<metric>` so runs can be
+    compared in the W&B runs table, and logs per-horizon MAE as line plots.
+    """
+    import wandb
+    run = run or wandb.run
+    if run is None:
+        return
+    rows, columns = [], None
+    for data_name, by_model in results.items():
+        for model_name, m in by_model.items():
+            scalars = {k: float(v) for k, v in m.items() if np.ndim(v) == 0}
+            columns = columns or ["dataset", "model", *scalars]
+            rows.append([data_name, model_name, *[scalars.get(c) for c in columns[2:]]])
+            for k, v in scalars.items():
+                run.summary[f"{prefix}/{data_name}/{model_name}/{k}"] = v
+    run.log({f"{prefix}/table": wandb.Table(columns=columns, data=rows)})
+    for data_name, by_model in results.items():
+        names = list(by_model)
+        curves = [list(map(float, by_model[n]["per_horizon_mae"])) for n in names]
+        run.log({f"{prefix}/{data_name}/per_horizon_mae": wandb.plot.line_series(
+            xs=list(range(1, len(curves[0]) + 1)), ys=curves, keys=names,
+            title=f"{data_name}: MAE by forecast step", xname="steps ahead")})
+
+
+def log_figure_to_wandb(name, fig=None, run=None):
+    """Log a matplotlib figure (default: the current one) as an image to the active W&B run."""
+    import wandb
+    run = run or wandb.run
+    if run is None:
+        return
+    run.log({name: wandb.Image(fig if fig is not None else plt.gcf())})
 
 
 class MLflowCallback(Callback):
