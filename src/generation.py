@@ -1,3 +1,4 @@
+import functools
 from dataclasses import dataclass
 from typing import Callable
 
@@ -339,27 +340,38 @@ def _wiener_drift_shape(rng, t):
     drift = float(rng.uniform(0.01, 0.2)) * np.exp(float(rng.uniform(-1.0, 2.0)) * t)
     diffusion = float(rng.uniform(0.005, 0.08))
     increments = drift + rng.normal(0, diffusion, length)
-    y = np.cumsum(increments)
-    if rng.random() < 0.75:
-        y = np.maximum.accumulate(y)
-    return y
+    return np.cumsum(increments)
 
 
-def _base_degradation_shape(rng, episode_length):
+# Bump when generator behaviour changes, so corpora from different generators are never confused.
+#   1: original corpus (running maximum after noise; random-shock mechanisms included)
+#   2: no running maximum after noise or in the Wiener family; random shocks excluded by default
+GENERATOR_VERSION = 2
+
+SHAPE_GRAMMAR_FAMILIES = [
+    "power",
+    "exponential",
+    "gompertz",
+    "weibull",
+    "saturation",
+    "piecewise",
+    "threshold",
+    "cyclic",
+    "shock_relaxation",
+    "gamma",
+    "wiener",
+]
+# Families/mechanisms whose jumps occur at random times that the trajectory itself gives no
+# warning of (in reality they follow loads or other exogenous variables this data does not
+# contain). Excluded from the default corpus; see include_random_shocks.
+RANDOM_SHOCK_FAMILIES = {"shock_relaxation"}
+RANDOM_SHOCK_MECHANISMS = {"corrosion_passivation_repassivation", "fatigue_overload_retardation"}
+
+
+def _base_degradation_shape(rng, episode_length, include_random_shocks=False):
     t = np.linspace(0, 1, episode_length)
-    family = rng.choice([
-        "power",
-        "exponential",
-        "gompertz",
-        "weibull",
-        "saturation",
-        "piecewise",
-        "threshold",
-        "cyclic",
-        "shock_relaxation",
-        "gamma",
-        "wiener",
-    ])
+    families = [f for f in SHAPE_GRAMMAR_FAMILIES if include_random_shocks or f not in RANDOM_SHOCK_FAMILIES]
+    family = rng.choice(families)
 
     if family == "power":
         p = float(rng.uniform(0.25, 5.0))
@@ -395,15 +407,15 @@ def _base_degradation_shape(rng, episode_length):
     return shape, family
 
 
-def _compose_degradation_shape(rng, episode_length):
-    primary, primary_family = _base_degradation_shape(rng, episode_length)
+def _compose_degradation_shape(rng, episode_length, include_random_shocks=False):
+    primary, primary_family = _base_degradation_shape(rng, episode_length, include_random_shocks)
     if primary is None:
         return None, primary_family
 
     shape = primary.copy()
     families = [primary_family]
     if rng.random() < 0.55:
-        secondary, secondary_family = _base_degradation_shape(rng, episode_length)
+        secondary, secondary_family = _base_degradation_shape(rng, episode_length, include_random_shocks)
         if secondary is not None:
             mix = float(rng.uniform(0.15, 0.55))
             shape = (1 - mix) * shape + mix * secondary
@@ -440,9 +452,9 @@ def _apply_observation_effects(rng, shape):
         levels = int(rng.integers(32, 256))
         observed = np.round(observed * levels) / levels
 
-    if rng.random() < 0.75:
-        observed = np.maximum.accumulate(observed)
-
+    # No running maximum here: applied after noise it turned every downward noise wiggle into a
+    # flat step and every measurement spike into a permanent jump. Measurements of a monotone
+    # damage process are noisy, not monotone.
     return _normalize_shape(observed)
 
 
@@ -470,6 +482,7 @@ class CorpusConfig:
     max_value: float = 15
     source_weights: dict | None = None
     apply_observation_effects: bool = True
+    include_random_shocks: bool = False
     return_metadata: bool = True
 
     def to_kwargs(self):
@@ -480,6 +493,7 @@ class CorpusConfig:
             "max_value": self.max_value,
             "source_weights": self.source_weights,
             "apply_observation_effects": self.apply_observation_effects,
+            "include_random_shocks": self.include_random_shocks,
             "return_metadata": self.return_metadata,
         }
 
@@ -509,8 +523,8 @@ def _metadata(
     }
 
 
-def _shape_grammar_mechanism(rng, episode_length):
-    shape, family = _compose_degradation_shape(rng, episode_length)
+def _shape_grammar_mechanism(rng, episode_length, include_random_shocks=False):
+    shape, family = _compose_degradation_shape(rng, episode_length, include_random_shocks)
     return shape, _metadata(
         name="shape_grammar",
         domain="generic",
@@ -844,9 +858,12 @@ def _wear_lubrication_failure_mechanism(rng, episode_length):
     )
 
 
-def default_degradation_mechanism_registry():
-    return [
-        DegradationMechanism("shape_grammar", "generic", _shape_grammar_mechanism, weight=1.5, source_type="synthetic_shape_grammar"),
+def default_degradation_mechanism_registry(include_random_shocks=False):
+    """All mechanisms; random-shock ones (RANDOM_SHOCK_MECHANISMS / RANDOM_SHOCK_FAMILIES) only if
+    include_random_shocks."""
+    shape_grammar = functools.partial(_shape_grammar_mechanism, include_random_shocks=include_random_shocks)
+    registry = [
+        DegradationMechanism("shape_grammar", "generic", shape_grammar, weight=1.5, source_type="synthetic_shape_grammar"),
         DegradationMechanism("battery_capacity_fade", "battery", _battery_capacity_fade_mechanism, weight=0.7),
         DegradationMechanism("battery_sei_growth", "battery", _battery_sei_growth_mechanism, weight=0.8),
         DegradationMechanism("battery_cycle_aging", "battery", _battery_cycle_aging_mechanism, weight=0.8),
@@ -863,11 +880,12 @@ def default_degradation_mechanism_registry():
         DegradationMechanism("wear_abrasive", "wear", _wear_abrasive_mechanism, weight=0.6),
         DegradationMechanism("wear_lubrication_failure", "wear", _wear_lubrication_failure_mechanism, weight=0.7),
     ]
+    return [m for m in registry if include_random_shocks or m.name not in RANDOM_SHOCK_MECHANISMS]
 
 
-def degradation_mechanism_family_tree(mechanisms=None):
+def degradation_mechanism_family_tree(mechanisms=None, include_random_shocks=False):
     tree = {}
-    for mechanism in mechanisms or default_degradation_mechanism_registry():
+    for mechanism in mechanisms or default_degradation_mechanism_registry(include_random_shocks):
         tree.setdefault(mechanism.domain, []).append(mechanism.name)
     return {domain: sorted(names) for domain, names in sorted(tree.items())}
 
@@ -911,6 +929,7 @@ def generate_degradation_corpus(
     source_weights=None,
     apply_observation_effects=True,
     return_metadata=True,
+    include_random_shocks=False,
 ):
     """
     Generate a structured degradation corpus from a registry of mechanisms.
@@ -921,7 +940,7 @@ def generate_degradation_corpus(
     into the numeric range used by the downstream digitizer.
     """
     rng = np.random.default_rng(seed)
-    registry = mechanisms or default_degradation_mechanism_registry()
+    registry = mechanisms or default_degradation_mechanism_registry(include_random_shocks)
     episodes = []
     metadata = []
     attempts = 0

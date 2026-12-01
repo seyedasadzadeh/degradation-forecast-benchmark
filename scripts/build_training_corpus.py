@@ -16,6 +16,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from src.corpus_store import log_corpus_artifact, sha256_file
+from src.generation import GENERATOR_VERSION
 from src.generation import CorpusConfig
 from src.generation import corpus_diagnostics_report
 from src.generation import generate_degradation_corpus_from_config
@@ -81,6 +83,7 @@ def build_training_corpus(
     context_window=None,
     future_window=1,
     stride=1,
+    include_random_shocks=False,
 ):
     synthetic_config = CorpusConfig(
         episode_length=episode_length,
@@ -88,6 +91,7 @@ def build_training_corpus(
         seed=seed,
         max_value=max_value,
         source_weights=source_weights,
+        include_random_shocks=include_random_shocks,
         return_metadata=True,
     )
     synthetic = generate_degradation_corpus_from_config(synthetic_config)
@@ -149,6 +153,8 @@ def build_training_corpus(
     )
     diagnostics["included_sources"] = included_sources
     diagnostics["build_config"] = {
+        "generator_version": GENERATOR_VERSION,
+        "include_random_shocks": bool(include_random_shocks),
         "n_synthetic": int(n_synthetic),
         "episode_length": int(episode_length),
         "seed": None if seed is None else int(seed),
@@ -168,6 +174,7 @@ def build_training_corpus(
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     np.save(output_path, episodes.astype(np.float32))
+    diagnostics["corpus_sha256"] = sha256_file(output_path)
     write_json(metadata_path, metadata)
     write_json(diagnostics_path, diagnostics)
     return episodes, metadata, diagnostics
@@ -192,6 +199,12 @@ def build_parser():
     parser.add_argument("--context-window", type=int, default=None)
     parser.add_argument("--future-window", type=int, default=1)
     parser.add_argument("--stride", type=int, default=1)
+    parser.add_argument("--include-random-shocks", action="store_true",
+                        help="Also generate random-shock mechanisms/families (excluded by default).")
+    parser.add_argument("--wandb", action="store_true",
+                        help="Upload the corpus as a new version of the W&B 'degradation-corpus' dataset artifact.")
+    parser.add_argument("--wandb-project", default="degradation-forecast-benchmark")
+    parser.add_argument("--description", default="", help="Description stored with the W&B artifact.")
     return parser
 
 
@@ -216,6 +229,7 @@ def main(argv=None):
         context_window=args.context_window,
         future_window=args.future_window,
         stride=args.stride,
+        include_random_shocks=args.include_random_shocks,
     )
     print(
         f"Wrote {episodes.shape[0]} episodes x {episodes.shape[1]} steps "
@@ -223,6 +237,15 @@ def main(argv=None):
     )
     print(f"Wrote metadata to {args.metadata_output}")
     print(f"Wrote diagnostics to {args.diagnostics_output}")
+    print(f"Corpus sha256 {diagnostics['corpus_sha256']}  (generator version {GENERATOR_VERSION})")
+    if args.wandb:
+        artifact = log_corpus_artifact(
+            args.output, args.metadata_output, args.diagnostics_output, project=args.wandb_project,
+            description=args.description,
+            artifact_metadata={**diagnostics["build_config"], "n_episodes": int(episodes.shape[0])},
+            aliases=[f"generator-v{GENERATOR_VERSION}"],
+        )
+        print(f"Uploaded {artifact.name}")
 
 
 if __name__ == "__main__":

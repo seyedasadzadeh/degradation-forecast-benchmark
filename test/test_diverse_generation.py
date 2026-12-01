@@ -6,6 +6,8 @@ from src.generation import corpus_diagnostics_report
 from src.generation import corpus_metadata_summary
 from src.generation import corpus_window_budget_summary
 from src.generation import default_degradation_mechanism_registry
+from src.generation import RANDOM_SHOCK_FAMILIES, RANDOM_SHOCK_MECHANISMS
+from src.generation import _apply_observation_effects
 from src.generation import degradation_mechanism_family_tree
 from src.generation import degradation_shape_diagnostics
 from src.generation import generate_degradation_corpus
@@ -101,8 +103,8 @@ def test_degradation_corpus_source_weights_can_force_a_mechanism():
     assert all(item["observed_variable"] == "capacity_loss" for item in metadata)
 
 
-def test_default_registry_exposes_richer_mechanism_family_tree():
-    tree = degradation_mechanism_family_tree()
+def test_registry_with_random_shocks_exposes_richer_mechanism_family_tree():
+    tree = degradation_mechanism_family_tree(include_random_shocks=True)
 
     assert "battery_sei_growth" in tree["battery"]
     assert "battery_cycle_aging" in tree["battery"]
@@ -202,3 +204,26 @@ def test_corpus_composition_table_and_window_budget_helpers():
     ]
     assert budget["windows_per_episode"] == 5
     assert budget["total_windows"] == 15
+
+
+def test_default_registry_excludes_random_shock_mechanisms():
+    default_names = {m.name for m in default_degradation_mechanism_registry()}
+    all_names = {m.name for m in default_degradation_mechanism_registry(include_random_shocks=True)}
+    assert RANDOM_SHOCK_MECHANISMS <= all_names
+    assert not (RANDOM_SHOCK_MECHANISMS & default_names)
+
+
+def test_default_corpus_has_no_random_shock_episodes():
+    _, metadata = generate_degradation_corpus(episode_length=64, n_episodes=300, seed=3,
+                                              source_weights={"shape_grammar": 1.0})
+    families = {f for item in metadata for f in item["parameters"].get("composed_family", "").split("+")}
+    assert not (families & RANDOM_SHOCK_FAMILIES)
+    assert not ({item["mechanism"] for item in metadata} & RANDOM_SHOCK_MECHANISMS)
+
+
+def test_observation_effects_do_not_turn_noise_into_plateaus():
+    # A smooth ramp observed with noise must not become a staircase (no running max after noise).
+    rng = np.random.default_rng(0)
+    ramp = np.linspace(0, 1, 120)
+    flat = [(np.diff(_apply_observation_effects(rng, ramp)) == 0).mean() for _ in range(300)]
+    assert np.mean(flat) < 0.15  # only quantization (35% of episodes) can create flat steps

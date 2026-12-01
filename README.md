@@ -54,6 +54,9 @@ with no learning are included: `LastValueForecaster` and `LinearTrendForecaster`
 From `main.ipynb` (1 training epoch, CPU, all windows). Errors are in the benchmark value
 scale (0-15); lower is better.
 
+> These numbers predate the generator-v2 corpus and median decoding (argmax rollout on the
+> generator-v1 corpus) and are not comparable with newer runs; they will be replaced.
+
 | dataset | model | MAE | RMSE | final-step MAE | bias |
 |---|---|---|---|---|---|
 | synthetic test (11,000 windows) | last value | 0.787 | 1.281 | 1.652 | -0.772 |
@@ -89,7 +92,7 @@ The benchmark data is committed, so no download is needed:
 
 | file | contents |
 |---|---|
-| `degradation_episodes.npy` | 5,000 synthetic episodes x 120 steps |
+| `degradation_episodes.npy` | 5,000 synthetic episodes x 120 steps (generator v2) |
 | `real_degradation_episodes.csv` | 204 real episodes x 120 steps, same 0-15 scale as the synthetic data |
 | `real_degradation_episodes_non_normalized.csv` | the same real episodes in original units (plotting only) |
 | `artifacts/corpus_metadata.json` | per-episode mechanism and parameters for the synthetic corpus |
@@ -100,13 +103,28 @@ The benchmark data is committed, so no download is needed:
 
 [`src/generation.py`](src/generation.py) samples from a registry of physically motivated
 mechanisms: battery SEI growth, cycle aging, lithium-plating knees and capacity fade;
-fatigue crack growth, threshold incubation and overload retardation; creep deformation and
-rupture; corrosion pitting, uniform corrosion and passivation; abrasive wear, wear
-transitions and lubrication failure. Rebuild with:
+fatigue crack growth and threshold incubation; creep deformation and rupture; corrosion
+pitting and uniform corrosion; abrasive wear, wear transitions and lubrication failure; plus
+a generic shape grammar. Each clean trajectory then gets observation effects (autocorrelated
+noise, drift, transient spikes, quantization).
+
+**Scope: no random shocks.** Mechanisms whose jumps occur at random times with no warning in
+the trajectory itself (`corrosion_passivation_repassivation`, `fatigue_overload_retardation`,
+the `shock_relaxation` shape family) are excluded by default. In real equipment such shocks
+follow loads or other exogenous variables this benchmark does not contain, so they cannot be
+forecast from the context alone. `--include-random-shocks` puts them back.
+
+Rebuild (and upload as a new version of the `degradation-corpus` W&B dataset artifact) with:
 
 ```bash
-python scripts/build_training_corpus.py --n-synthetic 5000 --episode-length 120 --seed 42
+python scripts/build_training_corpus.py --n-synthetic 5000 --episode-length 120 --seed 42 --wandb
 ```
+
+**Versioning.** `GENERATOR_VERSION` in `src/generation.py` identifies the generator behaviour
+(v1: original corpus; v2: no running maximum after noise, random shocks excluded). The build
+writes it and the SHA-256 of `degradation_episodes.npy` to `artifacts/corpus_diagnostics.json`.
+On W&B every corpus version carries the aliases `generator-v<N>` and `sha-<first 12 hex chars>`;
+each training run records the corpus hash and links the matching artifact as its input.
 
 ### Real data
 
