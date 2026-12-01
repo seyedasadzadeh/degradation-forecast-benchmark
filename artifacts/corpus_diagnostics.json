@@ -1,53 +1,73 @@
 {
   "build_config": {
-    "cmapss_path": "data/processed/cmapss_fd001_health.csv",
-    "cmapss_sensor_path": "data/processed/cmapss_fd001_sensor_degradation.csv",
     "diagnostics_path": "artifacts/corpus_diagnostics.json",
+    "end_of_life_fraction": 0.3,
     "episode_length": 120,
-    "generator_version": 2,
-    "include_cmapss_fd001": false,
-    "include_cmapss_fd001_sensors": false,
-    "include_nasa_battery": false,
+    "generator_version": 3,
     "include_random_shocks": false,
     "max_value": 15.0,
     "metadata_path": "artifacts/corpus_metadata.json",
     "n_synthetic": 5000,
-    "nasa_path": "data/processed/nasa_battery_capacity.csv",
     "output_path": "degradation_episodes.npy",
     "seed": 42,
     "source_weights": null
   },
-  "corpus_sha256": "1bdf5800760dd5ddbe39d139264a3d66a8ae4f8b6d04c189fbdde7efdf1e506e",
+  "corpus_sha256": "026e357f586950574694401460a0b574a06e100fc01fd6d674c20bab2b4754d6",
   "domain_table": [
     {
-      "count": 1418,
-      "fraction": 0.2836,
+      "count": 1258,
+      "fraction": 0.2516,
       "value": "battery"
     },
     {
-      "count": 930,
-      "fraction": 0.186,
-      "value": "wear"
-    },
-    {
-      "count": 694,
-      "fraction": 0.1388,
-      "value": "materials"
-    },
-    {
-      "count": 682,
-      "fraction": 0.1364,
-      "value": "fatigue"
-    },
-    {
-      "count": 670,
-      "fraction": 0.134,
+      "count": 924,
+      "fraction": 0.1848,
       "value": "generic"
     },
     {
-      "count": 606,
-      "fraction": 0.1212,
+      "count": 595,
+      "fraction": 0.119,
+      "value": "wear"
+    },
+    {
+      "count": 432,
+      "fraction": 0.0864,
+      "value": "fatigue"
+    },
+    {
+      "count": 400,
+      "fraction": 0.08,
       "value": "corrosion"
+    },
+    {
+      "count": 373,
+      "fraction": 0.0746,
+      "value": "materials"
+    },
+    {
+      "count": 269,
+      "fraction": 0.0538,
+      "value": "failure"
+    },
+    {
+      "count": 246,
+      "fraction": 0.0492,
+      "value": "rotating_machinery"
+    },
+    {
+      "count": 180,
+      "fraction": 0.036,
+      "value": "electronics"
+    },
+    {
+      "count": 171,
+      "fraction": 0.0342,
+      "value": "fuel_cell"
+    },
+    {
+      "count": 152,
+      "fraction": 0.0304,
+      "value": "fouling"
     }
   ],
   "included_sources": [
@@ -55,297 +75,473 @@
   ],
   "mechanism_table": [
     {
-      "count": 670,
-      "fraction": 0.134,
+      "count": 443,
+      "fraction": 0.0886,
       "value": "shape_grammar"
     },
     {
-      "count": 382,
-      "fraction": 0.0764,
-      "value": "battery_cycle_aging"
+      "count": 269,
+      "fraction": 0.0538,
+      "value": "accelerating_to_failure"
     },
     {
-      "count": 373,
-      "fraction": 0.0746,
-      "value": "corrosion_pitting"
+      "count": 246,
+      "fraction": 0.0492,
+      "value": "two_stage_hidden_onset"
     },
     {
-      "count": 366,
-      "fraction": 0.0732,
-      "value": "creep_deformation"
+      "count": 245,
+      "fraction": 0.049,
+      "value": "mechanism_crossover"
     },
     {
-      "count": 357,
-      "fraction": 0.0714,
-      "value": "battery_sei_growth"
-    },
-    {
-      "count": 353,
-      "fraction": 0.0706,
+      "count": 244,
+      "fraction": 0.0488,
       "value": "fatigue_crack_growth"
     },
     {
-      "count": 351,
-      "fraction": 0.0702,
-      "value": "battery_lithium_plating_knee"
+      "count": 236,
+      "fraction": 0.0472,
+      "value": "kernel_synth"
     },
     {
-      "count": 349,
-      "fraction": 0.0698,
-      "value": "wear_transition"
-    },
-    {
-      "count": 330,
-      "fraction": 0.066,
-      "value": "wear_lubrication_failure"
-    },
-    {
-      "count": 329,
-      "fraction": 0.0658,
-      "value": "fatigue_threshold_incubation"
-    },
-    {
-      "count": 328,
-      "fraction": 0.0656,
-      "value": "battery_capacity_fade"
-    },
-    {
-      "count": 328,
-      "fraction": 0.0656,
-      "value": "creep_power_law_rupture"
-    },
-    {
-      "count": 251,
-      "fraction": 0.0502,
-      "value": "wear_abrasive"
+      "count": 234,
+      "fraction": 0.0468,
+      "value": "creep_deformation"
     },
     {
       "count": 233,
       "fraction": 0.0466,
+      "value": "battery_cycle_aging"
+    },
+    {
+      "count": 230,
+      "fraction": 0.046,
+      "value": "battery_sei_growth"
+    },
+    {
+      "count": 229,
+      "fraction": 0.0458,
+      "value": "battery_lithium_plating_knee"
+    },
+    {
+      "count": 226,
+      "fraction": 0.0452,
+      "value": "wear_transition"
+    },
+    {
+      "count": 223,
+      "fraction": 0.0446,
+      "value": "corrosion_pitting"
+    },
+    {
+      "count": 205,
+      "fraction": 0.041,
+      "value": "battery_capacity_fade"
+    },
+    {
+      "count": 199,
+      "fraction": 0.0398,
+      "value": "wear_lubrication_failure"
+    },
+    {
+      "count": 198,
+      "fraction": 0.0396,
+      "value": "battery_rest_recovery"
+    },
+    {
+      "count": 188,
+      "fraction": 0.0376,
+      "value": "fatigue_threshold_incubation"
+    },
+    {
+      "count": 180,
+      "fraction": 0.036,
+      "value": "early_improvement_then_degradation"
+    },
+    {
+      "count": 177,
+      "fraction": 0.0354,
       "value": "corrosion_uniform"
+    },
+    {
+      "count": 171,
+      "fraction": 0.0342,
+      "value": "fuel_cell_reversible_degradation"
+    },
+    {
+      "count": 170,
+      "fraction": 0.034,
+      "value": "wear_abrasive"
+    },
+    {
+      "count": 163,
+      "fraction": 0.0326,
+      "value": "battery_multi_stage_fade"
+    },
+    {
+      "count": 152,
+      "fraction": 0.0304,
+      "value": "membrane_fouling_backwash"
+    },
+    {
+      "count": 139,
+      "fraction": 0.0278,
+      "value": "creep_power_law_rupture"
     }
   ],
   "overall_shape": {
     "episode_length": 120,
-    "mean_abs_curvature": 0.020646852983997765,
-    "mean_abs_slope": 0.01715477606675436,
-    "mean_curvature_sign_changes": 73.357,
-    "median_final_initial_slope_ratio": 1.9619689962285856,
-    "monotonic_fraction": 0.0994,
+    "mean_abs_curvature": 0.022899550956240102,
+    "mean_abs_slope": 0.018896818244057225,
+    "mean_curvature_sign_changes": 74.0578,
+    "median_final_initial_slope_ratio": 2.2542793923685984,
+    "monotonic_fraction": 0.0936,
     "n_episodes": 5000,
-    "p10_final_initial_slope_ratio": 0.44167380462444267,
-    "p90_final_initial_slope_ratio": 7.088290053193869,
+    "p10_final_initial_slope_ratio": 0.6906123323854896,
+    "p90_final_initial_slope_ratio": 6.273218034395533,
     "unique_normalized_signatures": 5000,
     "unique_signature_fraction": 1.0
   },
   "shape_by_group": {
+    "accelerating_to_failure": {
+      "episode_length": 120,
+      "fraction": 0.0538,
+      "mean_abs_curvature": 0.017525324949135945,
+      "mean_abs_slope": 0.01451693439503278,
+      "mean_curvature_sign_changes": 75.96654275092936,
+      "median_final_initial_slope_ratio": 3.8538454808166196,
+      "monotonic_fraction": 0.18587360594795538,
+      "n_episodes": 269,
+      "p10_final_initial_slope_ratio": 2.220274207416377,
+      "p90_final_initial_slope_ratio": 7.129851588757789,
+      "unique_normalized_signatures": 269,
+      "unique_signature_fraction": 1.0
+    },
     "battery_capacity_fade": {
       "episode_length": 120,
-      "fraction": 0.0656,
-      "mean_abs_curvature": 0.017946128774929775,
-      "mean_abs_slope": 0.01601339090336501,
-      "mean_curvature_sign_changes": 70.74085365853658,
-      "median_final_initial_slope_ratio": 1.2946564852768365,
-      "monotonic_fraction": 0.08231707317073171,
-      "n_episodes": 328,
-      "p10_final_initial_slope_ratio": 0.6032984053562812,
-      "p90_final_initial_slope_ratio": 2.6851089107386357,
-      "unique_normalized_signatures": 328,
+      "fraction": 0.041,
+      "mean_abs_curvature": 0.018969213555679182,
+      "mean_abs_slope": 0.016254267397343706,
+      "mean_curvature_sign_changes": 73.00975609756098,
+      "median_final_initial_slope_ratio": 1.5234351677658726,
+      "monotonic_fraction": 0.0975609756097561,
+      "n_episodes": 205,
+      "p10_final_initial_slope_ratio": 0.6987133869316042,
+      "p90_final_initial_slope_ratio": 2.9251614666860624,
+      "unique_normalized_signatures": 205,
       "unique_signature_fraction": 1.0
     },
     "battery_cycle_aging": {
       "episode_length": 120,
-      "fraction": 0.0764,
-      "mean_abs_curvature": 0.01673137774167376,
-      "mean_abs_slope": 0.013982803769108007,
-      "mean_curvature_sign_changes": 75.82722513089006,
-      "median_final_initial_slope_ratio": 2.59405783358552,
-      "monotonic_fraction": 0.13612565445026178,
-      "n_episodes": 382,
-      "p10_final_initial_slope_ratio": 1.250152828178532,
-      "p90_final_initial_slope_ratio": 4.317267418651249,
-      "unique_normalized_signatures": 382,
+      "fraction": 0.0466,
+      "mean_abs_curvature": 0.018319483390983028,
+      "mean_abs_slope": 0.01480069226324445,
+      "mean_curvature_sign_changes": 75.92703862660944,
+      "median_final_initial_slope_ratio": 2.630428647748063,
+      "monotonic_fraction": 0.11587982832618025,
+      "n_episodes": 233,
+      "p10_final_initial_slope_ratio": 1.2326263278937477,
+      "p90_final_initial_slope_ratio": 4.1031409196909046,
+      "unique_normalized_signatures": 233,
       "unique_signature_fraction": 1.0
     },
     "battery_lithium_plating_knee": {
       "episode_length": 120,
-      "fraction": 0.0702,
-      "mean_abs_curvature": 0.01705149577235784,
-      "mean_abs_slope": 0.014723919117289642,
-      "mean_curvature_sign_changes": 76.33618233618233,
-      "median_final_initial_slope_ratio": 5.594587952334998,
-      "monotonic_fraction": 0.12535612535612536,
-      "n_episodes": 351,
-      "p10_final_initial_slope_ratio": 2.7368374335978958,
-      "p90_final_initial_slope_ratio": 20.428440543126182,
-      "unique_normalized_signatures": 351,
+      "fraction": 0.0458,
+      "mean_abs_curvature": 0.01693694114059598,
+      "mean_abs_slope": 0.014684289690550514,
+      "mean_curvature_sign_changes": 72.4585152838428,
+      "median_final_initial_slope_ratio": 4.839941309257163,
+      "monotonic_fraction": 0.18340611353711792,
+      "n_episodes": 229,
+      "p10_final_initial_slope_ratio": 2.3636349516692343,
+      "p90_final_initial_slope_ratio": 25.58285138653327,
+      "unique_normalized_signatures": 229,
+      "unique_signature_fraction": 1.0
+    },
+    "battery_multi_stage_fade": {
+      "episode_length": 120,
+      "fraction": 0.0326,
+      "mean_abs_curvature": 0.016807838287843616,
+      "mean_abs_slope": 0.014268398213872914,
+      "mean_curvature_sign_changes": 74.01840490797547,
+      "median_final_initial_slope_ratio": 1.8749981816698393,
+      "monotonic_fraction": 0.1411042944785276,
+      "n_episodes": 163,
+      "p10_final_initial_slope_ratio": 0.8838225808860104,
+      "p90_final_initial_slope_ratio": 3.3314686834273886,
+      "unique_normalized_signatures": 163,
+      "unique_signature_fraction": 1.0
+    },
+    "battery_rest_recovery": {
+      "episode_length": 120,
+      "fraction": 0.0396,
+      "mean_abs_curvature": 0.022851304100385175,
+      "mean_abs_slope": 0.018379100686525766,
+      "mean_curvature_sign_changes": 73.3030303030303,
+      "median_final_initial_slope_ratio": 1.5845069765753086,
+      "monotonic_fraction": 0.005050505050505051,
+      "n_episodes": 198,
+      "p10_final_initial_slope_ratio": 0.6702702135335938,
+      "p90_final_initial_slope_ratio": 2.930969513594952,
+      "unique_normalized_signatures": 198,
       "unique_signature_fraction": 1.0
     },
     "battery_sei_growth": {
       "episode_length": 120,
-      "fraction": 0.0714,
-      "mean_abs_curvature": 0.018181248825271612,
-      "mean_abs_slope": 0.015582214012512445,
-      "mean_curvature_sign_changes": 72.9859943977591,
-      "median_final_initial_slope_ratio": 0.9117680740442873,
-      "monotonic_fraction": 0.13725490196078433,
-      "n_episodes": 357,
-      "p10_final_initial_slope_ratio": 0.23630401729302541,
-      "p90_final_initial_slope_ratio": 1.833632511236502,
-      "unique_normalized_signatures": 357,
+      "fraction": 0.046,
+      "mean_abs_curvature": 0.01652974919642954,
+      "mean_abs_slope": 0.01453449456253248,
+      "mean_curvature_sign_changes": 70.51739130434783,
+      "median_final_initial_slope_ratio": 0.9248732414819385,
+      "monotonic_fraction": 0.16956521739130434,
+      "n_episodes": 230,
+      "p10_final_initial_slope_ratio": 0.2572151852694966,
+      "p90_final_initial_slope_ratio": 2.3161145546635264,
+      "unique_normalized_signatures": 230,
       "unique_signature_fraction": 1.0
     },
     "corrosion_pitting": {
       "episode_length": 120,
-      "fraction": 0.0746,
-      "mean_abs_curvature": 0.01732429726426987,
-      "mean_abs_slope": 0.014475298211171252,
-      "mean_curvature_sign_changes": 73.69436997319035,
-      "median_final_initial_slope_ratio": 4.839988831522609,
-      "monotonic_fraction": 0.11796246648793565,
-      "n_episodes": 373,
-      "p10_final_initial_slope_ratio": 2.634195857890954,
-      "p90_final_initial_slope_ratio": 25.386591305070514,
-      "unique_normalized_signatures": 373,
+      "fraction": 0.0446,
+      "mean_abs_curvature": 0.018660953916778376,
+      "mean_abs_slope": 0.015115057922124857,
+      "mean_curvature_sign_changes": 75.02690582959642,
+      "median_final_initial_slope_ratio": 4.1190024840356445,
+      "monotonic_fraction": 0.09417040358744394,
+      "n_episodes": 223,
+      "p10_final_initial_slope_ratio": 1.8438123579379015,
+      "p90_final_initial_slope_ratio": 14.177273934407191,
+      "unique_normalized_signatures": 223,
       "unique_signature_fraction": 1.0
     },
     "corrosion_uniform": {
       "episode_length": 120,
-      "fraction": 0.0466,
-      "mean_abs_curvature": 0.016935323342141585,
-      "mean_abs_slope": 0.014228471803964478,
-      "mean_curvature_sign_changes": 74.81115879828326,
-      "median_final_initial_slope_ratio": 1.9942094935997627,
-      "monotonic_fraction": 0.15021459227467812,
-      "n_episodes": 233,
-      "p10_final_initial_slope_ratio": 0.9582841631593285,
-      "p90_final_initial_slope_ratio": 3.356303806030793,
-      "unique_normalized_signatures": 233,
+      "fraction": 0.0354,
+      "mean_abs_curvature": 0.017415248628888807,
+      "mean_abs_slope": 0.014334865099258388,
+      "mean_curvature_sign_changes": 75.68361581920904,
+      "median_final_initial_slope_ratio": 1.941173243448487,
+      "monotonic_fraction": 0.15254237288135594,
+      "n_episodes": 177,
+      "p10_final_initial_slope_ratio": 0.9559144281376112,
+      "p90_final_initial_slope_ratio": 3.515148088539852,
+      "unique_normalized_signatures": 177,
       "unique_signature_fraction": 1.0
     },
     "creep_deformation": {
       "episode_length": 120,
-      "fraction": 0.0732,
-      "mean_abs_curvature": 0.01865222864986283,
-      "mean_abs_slope": 0.01602448128790439,
-      "mean_curvature_sign_changes": 72.41803278688525,
-      "median_final_initial_slope_ratio": 0.715409436773662,
-      "monotonic_fraction": 0.13114754098360656,
-      "n_episodes": 366,
-      "p10_final_initial_slope_ratio": 0.21493155286042265,
-      "p90_final_initial_slope_ratio": 1.5229735773074808,
-      "unique_normalized_signatures": 366,
+      "fraction": 0.0468,
+      "mean_abs_curvature": 0.018607713328476504,
+      "mean_abs_slope": 0.015674288624776777,
+      "mean_curvature_sign_changes": 73.0982905982906,
+      "median_final_initial_slope_ratio": 1.1093517514348359,
+      "monotonic_fraction": 0.1111111111111111,
+      "n_episodes": 234,
+      "p10_final_initial_slope_ratio": 0.25560253970305097,
+      "p90_final_initial_slope_ratio": 2.640781644962416,
+      "unique_normalized_signatures": 234,
       "unique_signature_fraction": 1.0
     },
     "creep_power_law_rupture": {
       "episode_length": 120,
-      "fraction": 0.0656,
-      "mean_abs_curvature": 0.018921169261598817,
-      "mean_abs_slope": 0.016259572656953398,
-      "mean_curvature_sign_changes": 68.9390243902439,
-      "median_final_initial_slope_ratio": 0.723016945355355,
-      "monotonic_fraction": 0.125,
-      "n_episodes": 328,
-      "p10_final_initial_slope_ratio": 0.060059219958140175,
-      "p90_final_initial_slope_ratio": 3.3627858249966303,
-      "unique_normalized_signatures": 328,
+      "fraction": 0.0278,
+      "mean_abs_curvature": 0.019396203765722642,
+      "mean_abs_slope": 0.016165664988216054,
+      "mean_curvature_sign_changes": 71.22302158273381,
+      "median_final_initial_slope_ratio": 0.8155454400548465,
+      "monotonic_fraction": 0.09352517985611511,
+      "n_episodes": 139,
+      "p10_final_initial_slope_ratio": 0.07923403448041418,
+      "p90_final_initial_slope_ratio": 3.219319803490992,
+      "unique_normalized_signatures": 139,
+      "unique_signature_fraction": 1.0
+    },
+    "early_improvement_then_degradation": {
+      "episode_length": 120,
+      "fraction": 0.036,
+      "mean_abs_curvature": 0.01683093334573517,
+      "mean_abs_slope": 0.01452065617617366,
+      "mean_curvature_sign_changes": 75.48333333333333,
+      "median_final_initial_slope_ratio": 2.4315351597903727,
+      "monotonic_fraction": 0.05,
+      "n_episodes": 180,
+      "p10_final_initial_slope_ratio": 1.3644299957090023,
+      "p90_final_initial_slope_ratio": 4.3189018228662395,
+      "unique_normalized_signatures": 180,
       "unique_signature_fraction": 1.0
     },
     "fatigue_crack_growth": {
       "episode_length": 120,
-      "fraction": 0.0706,
-      "mean_abs_curvature": 0.026927568334533292,
-      "mean_abs_slope": 0.017314072246890484,
-      "mean_curvature_sign_changes": 73.01133144475921,
-      "median_final_initial_slope_ratio": 3.3895018604297777,
-      "monotonic_fraction": 0.0821529745042493,
-      "n_episodes": 353,
-      "p10_final_initial_slope_ratio": 0.3936621135775119,
-      "p90_final_initial_slope_ratio": 12.118885814085896,
-      "unique_normalized_signatures": 353,
+      "fraction": 0.0488,
+      "mean_abs_curvature": 0.025427633422117266,
+      "mean_abs_slope": 0.016697475302418226,
+      "mean_curvature_sign_changes": 72.61475409836065,
+      "median_final_initial_slope_ratio": 3.2283842900484157,
+      "monotonic_fraction": 0.0860655737704918,
+      "n_episodes": 244,
+      "p10_final_initial_slope_ratio": 0.6943505467326786,
+      "p90_final_initial_slope_ratio": 11.92329075858468,
+      "unique_normalized_signatures": 244,
       "unique_signature_fraction": 1.0
     },
     "fatigue_threshold_incubation": {
       "episode_length": 120,
-      "fraction": 0.0658,
-      "mean_abs_curvature": 0.016728924218530863,
-      "mean_abs_slope": 0.014436079275749211,
-      "mean_curvature_sign_changes": 76.20668693009118,
-      "median_final_initial_slope_ratio": 6.173355730062151,
-      "monotonic_fraction": 0.09422492401215805,
-      "n_episodes": 329,
-      "p10_final_initial_slope_ratio": 3.0233556723259927,
-      "p90_final_initial_slope_ratio": 32.4702741658735,
-      "unique_normalized_signatures": 329,
+      "fraction": 0.0376,
+      "mean_abs_curvature": 0.016713413108452143,
+      "mean_abs_slope": 0.014351642579761062,
+      "mean_curvature_sign_changes": 75.00531914893617,
+      "median_final_initial_slope_ratio": 4.671337547219037,
+      "monotonic_fraction": 0.1702127659574468,
+      "n_episodes": 188,
+      "p10_final_initial_slope_ratio": 2.1940191076957736,
+      "p90_final_initial_slope_ratio": 18.108649487091824,
+      "unique_normalized_signatures": 188,
+      "unique_signature_fraction": 1.0
+    },
+    "fuel_cell_reversible_degradation": {
+      "episode_length": 120,
+      "fraction": 0.0342,
+      "mean_abs_curvature": 0.024773763968315134,
+      "mean_abs_slope": 0.019795205927827776,
+      "mean_curvature_sign_changes": 75.50292397660819,
+      "median_final_initial_slope_ratio": 2.393029882670188,
+      "monotonic_fraction": 0.005847953216374269,
+      "n_episodes": 171,
+      "p10_final_initial_slope_ratio": 1.1501796889872955,
+      "p90_final_initial_slope_ratio": 3.9284447084928678,
+      "unique_normalized_signatures": 171,
+      "unique_signature_fraction": 1.0
+    },
+    "kernel_synth": {
+      "episode_length": 120,
+      "fraction": 0.0472,
+      "mean_abs_curvature": 0.05974529293052796,
+      "mean_abs_slope": 0.04814262455734427,
+      "mean_curvature_sign_changes": 74.72881355932203,
+      "median_final_initial_slope_ratio": 1.3466875858100167,
+      "monotonic_fraction": 0.038135593220338986,
+      "n_episodes": 236,
+      "p10_final_initial_slope_ratio": 0.6766120246976773,
+      "p90_final_initial_slope_ratio": 3.9440691736417053,
+      "unique_normalized_signatures": 236,
+      "unique_signature_fraction": 1.0
+    },
+    "mechanism_crossover": {
+      "episode_length": 120,
+      "fraction": 0.049,
+      "mean_abs_curvature": 0.02008181232639266,
+      "mean_abs_slope": 0.01779680330079303,
+      "mean_curvature_sign_changes": 73.69795918367348,
+      "median_final_initial_slope_ratio": 2.458476907254934,
+      "monotonic_fraction": 0.053061224489795916,
+      "n_episodes": 245,
+      "p10_final_initial_slope_ratio": 0.6408217243227283,
+      "p90_final_initial_slope_ratio": 6.229467662727559,
+      "unique_normalized_signatures": 245,
+      "unique_signature_fraction": 1.0
+    },
+    "membrane_fouling_backwash": {
+      "episode_length": 120,
+      "fraction": 0.0304,
+      "mean_abs_curvature": 0.05095129575502419,
+      "mean_abs_slope": 0.04044245572553506,
+      "mean_curvature_sign_changes": 76.20394736842105,
+      "median_final_initial_slope_ratio": 1.9641413080750105,
+      "monotonic_fraction": 0.0,
+      "n_episodes": 152,
+      "p10_final_initial_slope_ratio": 1.0849458551881954,
+      "p90_final_initial_slope_ratio": 3.0415024060313045,
+      "unique_normalized_signatures": 152,
       "unique_signature_fraction": 1.0
     },
     "shape_grammar": {
       "episode_length": 120,
-      "fraction": 0.134,
-      "mean_abs_curvature": 0.017691950615137605,
-      "mean_abs_slope": 0.01483181789921161,
-      "mean_curvature_sign_changes": 77.54328358208956,
-      "median_final_initial_slope_ratio": 2.280936820922829,
-      "monotonic_fraction": 0.08507462686567165,
-      "n_episodes": 670,
-      "p10_final_initial_slope_ratio": 0.7396511728638941,
-      "p90_final_initial_slope_ratio": 5.6130575835466665,
-      "unique_normalized_signatures": 670,
+      "fraction": 0.0886,
+      "mean_abs_curvature": 0.017951142241014906,
+      "mean_abs_slope": 0.014814879070599975,
+      "mean_curvature_sign_changes": 77.90293453724605,
+      "median_final_initial_slope_ratio": 2.323377529853664,
+      "monotonic_fraction": 0.09706546275395034,
+      "n_episodes": 443,
+      "p10_final_initial_slope_ratio": 0.6858793682290768,
+      "p90_final_initial_slope_ratio": 4.784951045635234,
+      "unique_normalized_signatures": 443,
+      "unique_signature_fraction": 1.0
+    },
+    "two_stage_hidden_onset": {
+      "episode_length": 120,
+      "fraction": 0.0492,
+      "mean_abs_curvature": 0.017194521862735488,
+      "mean_abs_slope": 0.015184742245115507,
+      "mean_curvature_sign_changes": 73.6829268292683,
+      "median_final_initial_slope_ratio": 6.3986083377051415,
+      "monotonic_fraction": 0.12195121951219512,
+      "n_episodes": 246,
+      "p10_final_initial_slope_ratio": 2.8473622605913556,
+      "p90_final_initial_slope_ratio": 102.35981846148391,
+      "unique_normalized_signatures": 246,
       "unique_signature_fraction": 1.0
     },
     "wear_abrasive": {
       "episode_length": 120,
-      "fraction": 0.0502,
-      "mean_abs_curvature": 0.02292034209258094,
-      "mean_abs_slope": 0.015075192507118316,
-      "mean_curvature_sign_changes": 79.5019920318725,
-      "median_final_initial_slope_ratio": 2.205352598835496,
-      "monotonic_fraction": 0.15139442231075698,
-      "n_episodes": 251,
-      "p10_final_initial_slope_ratio": 0.6826631900872558,
-      "p90_final_initial_slope_ratio": 4.45031503598606,
-      "unique_normalized_signatures": 251,
+      "fraction": 0.034,
+      "mean_abs_curvature": 0.024849398387567823,
+      "mean_abs_slope": 0.016178235189705185,
+      "mean_curvature_sign_changes": 81.71764705882353,
+      "median_final_initial_slope_ratio": 2.0653272401475262,
+      "monotonic_fraction": 0.09411764705882353,
+      "n_episodes": 170,
+      "p10_final_initial_slope_ratio": 0.6401851187745683,
+      "p90_final_initial_slope_ratio": 3.977934604662686,
+      "unique_normalized_signatures": 170,
       "unique_signature_fraction": 1.0
     },
     "wear_lubrication_failure": {
       "episode_length": 120,
-      "fraction": 0.066,
-      "mean_abs_curvature": 0.045033585029434206,
-      "mean_abs_slope": 0.039568650768838184,
-      "mean_curvature_sign_changes": 61.77878787878788,
-      "median_final_initial_slope_ratio": 1.4455070623461759,
-      "monotonic_fraction": 0.0,
-      "n_episodes": 330,
-      "p10_final_initial_slope_ratio": 0.980745725105069,
-      "p90_final_initial_slope_ratio": 3.9322820532217673,
-      "unique_normalized_signatures": 330,
+      "fraction": 0.0398,
+      "mean_abs_curvature": 0.03933510547977139,
+      "mean_abs_slope": 0.034944612716075706,
+      "mean_curvature_sign_changes": 65.20603015075378,
+      "median_final_initial_slope_ratio": 1.616672225078353,
+      "monotonic_fraction": 0.010050251256281407,
+      "n_episodes": 199,
+      "p10_final_initial_slope_ratio": 0.9842639538502516,
+      "p90_final_initial_slope_ratio": 3.9387460855418874,
+      "unique_normalized_signatures": 199,
       "unique_signature_fraction": 1.0
     },
     "wear_transition": {
       "episode_length": 120,
-      "fraction": 0.0698,
-      "mean_abs_curvature": 0.021670692231366362,
-      "mean_abs_slope": 0.01976019274710597,
-      "mean_curvature_sign_changes": 70.45558739255014,
-      "median_final_initial_slope_ratio": 0.7752198081598674,
-      "monotonic_fraction": 0.0057306590257879654,
-      "n_episodes": 349,
-      "p10_final_initial_slope_ratio": 0.31151353845958507,
-      "p90_final_initial_slope_ratio": 1.47089082887586,
-      "unique_normalized_signatures": 349,
+      "fraction": 0.0452,
+      "mean_abs_curvature": 0.021134244357291526,
+      "mean_abs_slope": 0.02062976238128167,
+      "mean_curvature_sign_changes": 68.92035398230088,
+      "median_final_initial_slope_ratio": 1.0131801409442103,
+      "monotonic_fraction": 0.01327433628318584,
+      "n_episodes": 226,
+      "p10_final_initial_slope_ratio": 0.33794412774986227,
+      "p90_final_initial_slope_ratio": 2.4757554486110154,
+      "unique_normalized_signatures": 226,
       "unique_signature_fraction": 1.0
     }
   },
   "source_type_table": [
     {
-      "count": 4330,
-      "fraction": 0.866,
+      "count": 4321,
+      "fraction": 0.8642,
       "value": "synthetic_mechanistic"
     },
     {
-      "count": 670,
-      "fraction": 0.134,
+      "count": 443,
+      "fraction": 0.0886,
       "value": "synthetic_shape_grammar"
+    },
+    {
+      "count": 236,
+      "fraction": 0.0472,
+      "value": "synthetic_kernel"
     }
   ]
 }

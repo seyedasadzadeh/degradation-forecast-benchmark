@@ -99,6 +99,7 @@ def corpus_info(episodes_path, diagnostics_path):
         "sha256": sha256_file(episodes_path),
         "generator_version": build.get("generator_version", 1),
         "include_random_shocks": build.get("include_random_shocks", True),
+        "end_of_life_fraction": build.get("end_of_life_fraction", 0.0),
     }
 
 

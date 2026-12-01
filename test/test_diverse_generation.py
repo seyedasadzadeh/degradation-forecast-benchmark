@@ -123,12 +123,8 @@ def test_domain_source_weight_allocates_across_domain_family():
         n_episodes=32,
         seed=17,
         source_weights={
-            "shape_grammar": 0.0,
+            **{m.domain: 0.0 for m in default_degradation_mechanism_registry()},
             "battery": 1.0,
-            "fatigue": 0.0,
-            "materials": 0.0,
-            "corrosion": 0.0,
-            "wear": 0.0,
         },
         apply_observation_effects=False,
         return_metadata=True,
@@ -227,3 +223,27 @@ def test_observation_effects_do_not_turn_noise_into_plateaus():
     ramp = np.linspace(0, 1, 120)
     flat = [(np.diff(_apply_observation_effects(rng, ramp)) == 0).mean() for _ in range(300)]
     assert np.mean(flat) < 0.15  # only quantization (35% of episodes) can create flat steps
+
+
+def test_generator_v3_mechanisms_produce_valid_episodes():
+    registry = default_degradation_mechanism_registry()
+    new = ["battery_rest_recovery", "battery_multi_stage_fade", "membrane_fouling_backwash",
+           "fuel_cell_reversible_degradation", "accelerating_to_failure", "two_stage_hidden_onset",
+           "early_improvement_then_degradation", "kernel_synth", "mechanism_crossover"]
+    assert set(new) <= {m.name for m in registry}
+    for name in new:
+        episodes, metadata = generate_degradation_corpus(
+            episode_length=120, n_episodes=8, seed=1,
+            source_weights={m.name: (1.0 if m.name == name else 0.0) for m in registry})
+        assert episodes.shape == (8, 120) and np.isfinite(episodes).all()
+        assert {item["mechanism"] for item in metadata} == {name}
+
+
+def test_end_of_life_fraction_crops_late_life():
+    _, metadata = generate_degradation_corpus(episode_length=120, n_episodes=40, seed=3, end_of_life_fraction=0.5)
+    stages = [item["life_stage"] for item in metadata]
+    assert 0 < stages.count("end_of_life") < 40
+    shown = [item["life_fraction_shown"] for item in metadata if item["life_stage"] == "end_of_life"]
+    assert all(0.2 <= f <= 1 / 1.5 + 1e-9 for f in shown)
+    _, whole = generate_degradation_corpus(episode_length=120, n_episodes=10, seed=3)
+    assert {item["life_stage"] for item in whole} == {"whole_life"}

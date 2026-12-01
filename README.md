@@ -132,12 +132,25 @@ The benchmark data is committed, so no download is needed:
 
 ### Synthetic corpus
 
-[`src/generation.py`](src/generation.py) samples from a registry of physically motivated
-mechanisms: battery SEI growth, cycle aging, lithium-plating knees and capacity fade;
-fatigue crack growth and threshold incubation; creep deformation and rupture; corrosion
-pitting and uniform corrosion; abrasive wear, wear transitions and lubrication failure; plus
-a generic shape grammar. Each clean trajectory then gets observation effects (autocorrelated
-noise, drift, transient spikes, quantization).
+[`src/generation.py`](src/generation.py) samples from a registry of 23 physically motivated
+mechanisms (generator v3):
+
+| domain | mechanisms |
+|---|---|
+| battery | SEI growth (√t), cycle aging, calendar + cycle fade with optional knee, lithium-plating knee, rest recovery with relaxation, multi-stage fade (SEI → active-material loss → one or two plating knees) |
+| fatigue | Paris-law crack growth, threshold incubation then growth |
+| materials | 3-stage creep, power-law creep to rupture |
+| corrosion | uniform corrosion, pitting |
+| wear | running-in → steady → severe, abrasive with groove steps, lubrication failure |
+| fouling / fuel cell | maintenance sawtooth: reversible build-up removed at periodic cleaning or stops, the remainder accumulating |
+| failure | accelerating to failure (inverse-rate law, finite-time blow-up) |
+| rotating machinery | hidden onset: flat healthy phase, then exponential growth |
+| electronics | early improvement (burn-in), then degradation |
+| generic | shape grammar (power, exponential, Gompertz, Weibull, saturation, piecewise, threshold, cyclic, gamma, Wiener, mixtures), crossover between two physical mechanisms, Gaussian-process kernel compositions |
+
+Each clean trajectory then gets observation effects (autocorrelated noise, drift, transient
+spikes, quantization). 30% of episodes show only the end of a 1.5–5× longer life, like the real
+benchmark windows (`--end-of-life-fraction`).
 
 **Scope: no random shocks.** Mechanisms whose jumps occur at random times with no warning in
 the trajectory itself (`corrosion_passivation_repassivation`, `fatigue_overload_retardation`,
@@ -152,7 +165,8 @@ python scripts/build_training_corpus.py --n-synthetic 5000 --episode-length 120 
 ```
 
 **Versioning.** `GENERATOR_VERSION` in `src/generation.py` identifies the generator behaviour
-(v1: original corpus; v2: no running maximum after noise, random shocks excluded). The build
+(v1: original corpus; v2: no running maximum after noise, random shocks excluded; v3: the
+mechanisms marked above as new in v3, kernel compositions and end-of-life crops). The build
 writes it and the SHA-256 of `degradation_episodes.npy` to `artifacts/corpus_diagnostics.json`.
 On W&B every corpus version carries the aliases `generator-v<N>` and `sha-<first 12 hex chars>`;
 each training run records the corpus hash and links the matching artifact as its input.

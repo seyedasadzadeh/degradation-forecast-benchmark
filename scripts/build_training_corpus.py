@@ -26,6 +26,8 @@ from src.generation import corpus_diagnostics_report
 from src.generation import generate_degradation_corpus_from_config
 from src.ingestion import combine_degradation_corpora
 
+DEFAULT_END_OF_LIFE_FRACTION = 0.3
+
 
 
 
@@ -75,6 +77,7 @@ def build_training_corpus(
     future_window=1,
     stride=1,
     include_random_shocks=False,
+    end_of_life_fraction=DEFAULT_END_OF_LIFE_FRACTION,
 ):
     synthetic_config = CorpusConfig(
         episode_length=episode_length,
@@ -83,6 +86,7 @@ def build_training_corpus(
         max_value=max_value,
         source_weights=source_weights,
         include_random_shocks=include_random_shocks,
+        end_of_life_fraction=end_of_life_fraction,
         return_metadata=True,
     )
     synthetic = generate_degradation_corpus_from_config(synthetic_config)
@@ -101,6 +105,7 @@ def build_training_corpus(
     diagnostics["build_config"] = {
         "generator_version": GENERATOR_VERSION,
         "include_random_shocks": bool(include_random_shocks),
+        "end_of_life_fraction": float(end_of_life_fraction),
         "n_synthetic": int(n_synthetic),
         "episode_length": int(episode_length),
         "seed": None if seed is None else int(seed),
@@ -135,6 +140,8 @@ def build_parser():
     parser.add_argument("--stride", type=int, default=1)
     parser.add_argument("--include-random-shocks", action="store_true",
                         help="Also generate random-shock mechanisms/families (excluded by default).")
+    parser.add_argument("--end-of-life-fraction", type=float, default=DEFAULT_END_OF_LIFE_FRACTION,
+                        help="Share of episodes showing only the end of a longer life (default %(default)s).")
     parser.add_argument("--wandb", action="store_true",
                         help="Upload the corpus as a new version of the W&B 'degradation-corpus' dataset artifact.")
     parser.add_argument("--wandb-project", default="degradation-forecast-benchmark")
@@ -158,6 +165,7 @@ def main(argv=None):
         future_window=args.future_window,
         stride=args.stride,
         include_random_shocks=args.include_random_shocks,
+        end_of_life_fraction=args.end_of_life_fraction,
     )
     print(
         f"Wrote {episodes.shape[0]} episodes x {episodes.shape[1]} steps "

@@ -346,7 +346,10 @@ def _wiener_drift_shape(rng, t):
 # Bump when generator behaviour changes, so corpora from different generators are never confused.
 #   1: original corpus (running maximum after noise; random-shock mechanisms included)
 #   2: no running maximum after noise or in the Wiener family; random shocks excluded by default
-GENERATOR_VERSION = 2
+#   3: + recovery/relaxation, maintenance sawtooth (fouling, fuel cell), accelerating-to-failure,
+#      hidden onset, early improvement, multi-stage battery fade, mechanism crossover,
+#      kernel-composition curves; a share of episodes are end-of-life crops (end_of_life_fraction)
+GENERATOR_VERSION = 3
 
 SHAPE_GRAMMAR_FAMILIES = [
     "power",
@@ -483,6 +486,7 @@ class CorpusConfig:
     source_weights: dict | None = None
     apply_observation_effects: bool = True
     include_random_shocks: bool = False
+    end_of_life_fraction: float = 0.0
     return_metadata: bool = True
 
     def to_kwargs(self):
@@ -494,6 +498,7 @@ class CorpusConfig:
             "source_weights": self.source_weights,
             "apply_observation_effects": self.apply_observation_effects,
             "include_random_shocks": self.include_random_shocks,
+            "end_of_life_fraction": self.end_of_life_fraction,
             "return_metadata": self.return_metadata,
         }
 
@@ -858,6 +863,259 @@ def _wear_lubrication_failure_mechanism(rng, episode_length):
     )
 
 
+
+# ---------------------------------------------------------------------------
+# Generator v3 mechanisms
+# ---------------------------------------------------------------------------
+def _battery_rest_recovery_mechanism(rng, episode_length):
+    """A: capacity fade with recovery events (rest periods): a sudden partial recovery that
+    relaxes back to the trend. The event time is random; the relaxation afterwards is
+    forecastable from the context."""
+    t = np.linspace(0, 1, episode_length)
+    base = float(rng.uniform(0.1, 0.8)) * np.sqrt(t) + float(rng.uniform(0.2, 1.0)) * np.power(t, float(rng.uniform(0.9, 1.8)))
+    if rng.random() < 0.4:
+        knee = float(rng.uniform(0.55, 0.9))
+        base = base + float(rng.uniform(0.3, 1.5)) * np.maximum(t - knee, 0) ** float(rng.uniform(1.5, 3.0))
+    base = _normalize_shape(base)
+    n_events = int(rng.integers(2, 9))
+    recovery = np.zeros_like(t)
+    for onset in rng.uniform(0.05, 0.95, n_events):
+        amount = float(rng.uniform(0.02, 0.12))
+        tau = float(rng.uniform(0.008, 0.06))
+        recovery += amount * np.exp(-np.maximum(t - onset, 0) / tau) * (t >= onset)
+    shape = base - recovery
+    return _normalize_shape(shape), _metadata(
+        name="battery_rest_recovery",
+        domain="battery",
+        observed_variable="capacity_loss",
+        mechanism_family="capacity_fade_with_rest_recovery_and_relaxation",
+        parameters={"n_events": n_events},
+        parent_mechanism="battery_capacity_fade",
+        monotonic_expected=False,
+    )
+
+
+def _sawtooth_degradation_shape(rng, t, period_range, recovery_range, irreversible_range):
+    """B: irreversible floor + a reversible part that builds up within each maintenance cycle
+    and is mostly removed at the end of it; what is not removed accumulates."""
+    floor = float(rng.uniform(*irreversible_range)) * np.power(t, float(rng.uniform(0.8, 2.0)))
+    period = float(rng.uniform(*period_range))
+    jitter = float(rng.uniform(0.0, 0.1))
+    efficiency = float(rng.uniform(*recovery_range))
+    growth = float(rng.uniform(0.0, 2.0))  # reversible build-up per cycle grows over life
+    curvature = float(rng.uniform(-3.0, 3.0))  # <0 saturating within a cycle, >0 accelerating (cake build-up)
+    starts = [0.0]
+    while starts[-1] < 1:
+        starts.append(starts[-1] + period * (1 + jitter * float(rng.uniform(-1, 1))))
+    reversible = np.zeros_like(t)
+    residual = np.zeros_like(t)
+    carried = 0.0
+    for start, end in zip(starts[:-1], starts[1:]):
+        mask = (t >= start) & (t < end)
+        u = (t[mask] - start) / (end - start)
+        if abs(curvature) < 1e-3:
+            within = u
+        else:
+            within = np.expm1(curvature * u) / np.expm1(curvature)
+        height = 0.15 * (1 + growth * start)
+        reversible[mask] = height * within
+        residual[mask] = carried
+        carried += (1 - efficiency) * height
+    return floor + reversible + residual, period, efficiency
+
+
+def _membrane_fouling_backwash_mechanism(rng, episode_length):
+    t = np.linspace(0, 1, episode_length)
+    shape, period, efficiency = _sawtooth_degradation_shape(
+        rng, t, period_range=(0.05, 0.2), recovery_range=(0.7, 1.0), irreversible_range=(0.0, 0.6))
+    return _normalize_shape(shape), _metadata(
+        name="membrane_fouling_backwash",
+        domain="fouling",
+        observed_variable="transmembrane_pressure",
+        mechanism_family="reversible_fouling_with_periodic_cleaning_and_irreversible_accumulation",
+        parameters={"period": period, "cleaning_efficiency": efficiency},
+        parent_mechanism="fouling",
+        monotonic_expected=False,
+    )
+
+
+def _fuel_cell_reversible_degradation_mechanism(rng, episode_length):
+    t = np.linspace(0, 1, episode_length)
+    shape, period, efficiency = _sawtooth_degradation_shape(
+        rng, t, period_range=(0.12, 0.35), recovery_range=(0.4, 0.95), irreversible_range=(0.3, 1.5))
+    return _normalize_shape(shape), _metadata(
+        name="fuel_cell_reversible_degradation",
+        domain="fuel_cell",
+        observed_variable="voltage_loss",
+        mechanism_family="irreversible_decay_plus_reversible_loss_recovered_at_stops",
+        parameters={"stop_interval": period, "recovery_fraction": efficiency},
+        parent_mechanism="fuel_cell_degradation",
+        monotonic_expected=False,
+    )
+
+
+def _accelerating_to_failure_mechanism(rng, episode_length):
+    """C: inverse-rate law (Voight / failure forecast method): rate ~ (t_fail - t)^-alpha,
+    a finite-time blow-up shortly after the episode ends."""
+    t = np.linspace(0, 1, episode_length)
+    t_fail = 1 + float(rng.uniform(0.01, 0.3))
+    alpha = float(rng.uniform(0.6, 2.0))
+    if abs(alpha - 1) < 0.05:
+        accel = -np.log((t_fail - t) / t_fail)
+    else:
+        accel = (np.power(t_fail - t, 1 - alpha) - t_fail ** (1 - alpha)) / (alpha - 1)
+    shape = _normalize_shape(accel)
+    if shape is None:
+        return None, {}
+    shape = shape + float(rng.uniform(0.0, 0.5)) * t
+    return _normalize_shape(shape), _metadata(
+        name="accelerating_to_failure",
+        domain="failure",
+        observed_variable="damage",
+        mechanism_family="inverse_rate_finite_time_singularity",
+        parameters={"alpha": alpha, "time_to_failure_after_end": t_fail - 1},
+        parent_mechanism="accelerating_failure",
+    )
+
+
+def _two_stage_hidden_onset_mechanism(rng, episode_length):
+    """D: a long healthy phase (flat, noise only) until a hidden onset, then exponential growth."""
+    t = np.linspace(0, 1, episode_length)
+    onset = float(rng.uniform(0.15, 0.8))
+    healthy_slope = float(rng.uniform(0.0, 0.04))
+    rate = float(rng.uniform(3.0, 15.0))
+    growth = np.expm1(rate * np.maximum(t - onset, 0))
+    growth = growth / max(growth[-1], 1e-9)
+    shape = healthy_slope * t + growth
+    return _normalize_shape(shape), _metadata(
+        name="two_stage_hidden_onset",
+        domain="rotating_machinery",
+        observed_variable="vibration_health_indicator",
+        mechanism_family="healthy_plateau_then_exponential_degradation",
+        parameters={"onset": onset, "rate": rate},
+        parent_mechanism="rotating_machinery_degradation",
+    )
+
+
+def _early_improvement_then_degradation_mechanism(rng, episode_length):
+    """E: an initial improvement (LED light output rising during burn-in, battery formation,
+    capacitor settling), then degradation."""
+    t = np.linspace(0, 1, episode_length)
+    improvement = float(rng.uniform(0.05, 0.4))
+    tau = float(rng.uniform(0.02, 0.15))
+    k = float(rng.uniform(0.3, 4.0))
+    decay = np.expm1(k * t) / np.expm1(k) if rng.random() < 0.6 else np.power(t, float(rng.uniform(0.7, 2.5)))
+    shape = decay - improvement * (1 - np.exp(-t / tau))
+    return _normalize_shape(shape), _metadata(
+        name="early_improvement_then_degradation",
+        domain="electronics",
+        observed_variable="lumen_or_capacity_loss",
+        mechanism_family="burn_in_improvement_then_degradation",
+        parameters={"improvement": improvement, "tau": tau},
+        parent_mechanism="electronics_degradation",
+        monotonic_expected=False,
+    )
+
+
+def _battery_multi_stage_fade_mechanism(rng, episode_length):
+    """G (battery): mechanisms that take over from each other: SEI growth (sqrt t) early,
+    loss of active material (linear) in mid life, then one or two plating knees."""
+    t = np.linspace(0, 1, episode_length)
+    sei = float(rng.uniform(0.2, 1.0)) * np.sqrt(t)
+    lam_start = float(rng.uniform(0.1, 0.5))
+    lam = float(rng.uniform(0.1, 1.0)) * np.maximum(t - lam_start, 0)
+    knee1 = float(rng.uniform(0.45, 0.85))
+    plating = float(rng.uniform(0.3, 2.0)) * np.maximum(t - knee1, 0) ** float(rng.uniform(1.5, 3.0))
+    knees = [knee1]
+    if rng.random() < 0.4:
+        knee2 = float(rng.uniform(knee1 + 0.05, 0.97))
+        plating = plating + float(rng.uniform(0.5, 3.0)) * np.maximum(t - knee2, 0) ** float(rng.uniform(1.2, 2.5))
+        knees.append(knee2)
+    shape = sei + lam + plating
+    return _normalize_shape(shape), _metadata(
+        name="battery_multi_stage_fade",
+        domain="battery",
+        observed_variable="capacity_loss",
+        mechanism_family="sei_then_active_material_loss_then_plating_knees",
+        parameters={"lam_start": lam_start, "knees": knees},
+        parent_mechanism="battery_capacity_fade",
+    )
+
+
+def _crossover_mechanism_factory(components):
+    """G (generic): the degradation rate switches from one physical mechanism to another
+    around a crossover time (smooth logistic hand-over of the rates)."""
+    def generate(rng, episode_length):
+        t = np.linspace(0, 1, episode_length)
+        first, second = rng.choice(len(components), size=2, replace=False)
+        s1, m1 = components[first](rng, episode_length)
+        s2, m2 = components[second](rng, episode_length)
+        if s1 is None or s2 is None:
+            return None, {}
+        crossover = float(rng.uniform(0.25, 0.75))
+        width = float(rng.uniform(0.02, 0.1))
+        sigma = 1 / (1 + np.exp(-(t - crossover) / width))
+        scale = float(rng.lognormal(0.0, 0.8))  # the second regime can be slower or faster
+        rate = (1 - sigma) * np.gradient(s1) + sigma * scale * np.gradient(s2)
+        shape = np.cumsum(rate)
+        return _normalize_shape(shape), _metadata(
+            name="mechanism_crossover",
+            domain="generic",
+            observed_variable="abstract_degradation",
+            mechanism_family=f"{m1['mechanism']}->{m2['mechanism']}",
+            parameters={"crossover": crossover, "width": width, "rate_scale": scale},
+            parent_mechanism="competing_mechanisms",
+            monotonic_expected=False,
+        )
+    return generate
+
+
+def _kernel_synth_shape(rng, t):
+    """Random Gaussian-process sample from a composition of 1-3 kernels (as in Chronos'
+    KernelSynth): generic shapes no named physical model produces."""
+    x = t[:, None]
+
+    def kernel():
+        kind = rng.choice(["linear", "rbf", "periodic", "rq", "constant"])
+        if kind == "linear":
+            c = float(rng.uniform(-0.5, 1.0))
+            return (x - c) @ (x - c).T
+        d = np.abs(x - x.T)
+        if kind == "rbf":
+            ell = float(rng.uniform(0.05, 1.0))
+            return np.exp(-0.5 * (d / ell) ** 2)
+        if kind == "periodic":
+            period, ell = float(rng.uniform(0.05, 0.5)), float(rng.uniform(0.3, 2.0))
+            return np.exp(-2 * np.sin(np.pi * d / period) ** 2 / ell ** 2)
+        if kind == "rq":
+            ell, a = float(rng.uniform(0.05, 1.0)), float(rng.uniform(0.2, 5.0))
+            return (1 + d ** 2 / (2 * a * ell ** 2)) ** (-a)
+        return np.full_like(d, float(rng.uniform(0.1, 1.0)))
+
+    k = kernel()
+    for _ in range(int(rng.integers(0, 3))):
+        k = k + kernel() if rng.random() < 0.5 else k * kernel()
+    k = k + 1e-6 * np.eye(len(t))
+    sample = np.linalg.cholesky(k) @ rng.normal(size=len(t))
+    trend = float(rng.uniform(0.0, 3.0)) * np.power(t, float(rng.uniform(0.5, 3.0))) * sample.std()
+    shape = sample + trend
+    return -shape if shape[-1] < shape[0] else shape  # orient as degradation (net increase)
+
+
+def _kernel_synth_mechanism(rng, episode_length):
+    t = np.linspace(0, 1, episode_length)
+    return _normalize_shape(_kernel_synth_shape(rng, t)), _metadata(
+        name="kernel_synth",
+        domain="generic",
+        observed_variable="abstract_degradation",
+        mechanism_family="gaussian_process_kernel_composition",
+        parameters={},
+        source_type="synthetic_kernel",
+        parent_mechanism="generic",
+        monotonic_expected=False,
+    )
+
+
 def default_degradation_mechanism_registry(include_random_shocks=False):
     """All mechanisms; random-shock ones (RANDOM_SHOCK_MECHANISMS / RANDOM_SHOCK_FAMILIES) only if
     include_random_shocks."""
@@ -879,8 +1137,20 @@ def default_degradation_mechanism_registry(include_random_shocks=False):
         DegradationMechanism("wear_transition", "wear", _wear_transition_mechanism, weight=0.8),
         DegradationMechanism("wear_abrasive", "wear", _wear_abrasive_mechanism, weight=0.6),
         DegradationMechanism("wear_lubrication_failure", "wear", _wear_lubrication_failure_mechanism, weight=0.7),
+        # generator v3
+        DegradationMechanism("battery_rest_recovery", "battery", _battery_rest_recovery_mechanism, weight=0.7),
+        DegradationMechanism("battery_multi_stage_fade", "battery", _battery_multi_stage_fade_mechanism, weight=0.6),
+        DegradationMechanism("membrane_fouling_backwash", "fouling", _membrane_fouling_backwash_mechanism, weight=0.6),
+        DegradationMechanism("fuel_cell_reversible_degradation", "fuel_cell", _fuel_cell_reversible_degradation_mechanism, weight=0.6),
+        DegradationMechanism("accelerating_to_failure", "failure", _accelerating_to_failure_mechanism, weight=0.8),
+        DegradationMechanism("two_stage_hidden_onset", "rotating_machinery", _two_stage_hidden_onset_mechanism, weight=0.8),
+        DegradationMechanism("early_improvement_then_degradation", "electronics", _early_improvement_then_degradation_mechanism, weight=0.6),
+        DegradationMechanism("kernel_synth", "generic", _kernel_synth_mechanism, weight=0.8, source_type="synthetic_kernel"),
     ]
-    return [m for m in registry if include_random_shocks or m.name not in RANDOM_SHOCK_MECHANISMS]
+    registry = [m for m in registry if include_random_shocks or m.name not in RANDOM_SHOCK_MECHANISMS]
+    physical = [m.generator for m in registry if m.source_type == "synthetic_mechanistic"]
+    registry.append(DegradationMechanism("mechanism_crossover", "generic", _crossover_mechanism_factory(physical), weight=0.8))
+    return registry
 
 
 def degradation_mechanism_family_tree(mechanisms=None, include_random_shocks=False):
@@ -930,6 +1200,7 @@ def generate_degradation_corpus(
     apply_observation_effects=True,
     return_metadata=True,
     include_random_shocks=False,
+    end_of_life_fraction=0.0,
 ):
     """
     Generate a structured degradation corpus from a registry of mechanisms.
@@ -938,6 +1209,10 @@ def generate_degradation_corpus(
     describing the domain, observed variable, sampled parameters, and covariates.
     The corpus generator then applies observation effects and rescales the result
     into the numeric range used by the downstream digitizer.
+
+    end_of_life_fraction: share of episodes that show only the end of a life, like the
+    real benchmark windows (e.g. the last cycles before failure): the mechanism is
+    simulated over a 1.5-5x longer life and only its last `episode_length` points are kept.
     """
     rng = np.random.default_rng(seed)
     registry = mechanisms or default_degradation_mechanism_registry(include_random_shocks)
@@ -949,9 +1224,17 @@ def generate_degradation_corpus(
     while len(episodes) < n_episodes and attempts < max_attempts:
         attempts += 1
         mechanism = _select_mechanism(rng, registry, source_weights=source_weights)
-        shape, item_metadata = mechanism.generator(rng, episode_length)
+        life_fraction = 1.0
+        if end_of_life_fraction > 0 and rng.random() < end_of_life_fraction:
+            life_fraction = 1.0 / float(rng.uniform(1.5, 5.0))
+        full_length = int(round(episode_length / life_fraction))
+        shape, item_metadata = mechanism.generator(rng, full_length)
         if shape is None:
             continue
+        if full_length > episode_length:
+            shape = _normalize_shape(shape[-episode_length:])
+            if shape is None:
+                continue
         observed = _apply_observation_effects(rng, shape) if apply_observation_effects else _normalize_shape(shape)
         if observed is None:
             continue
@@ -964,6 +1247,8 @@ def generate_degradation_corpus(
             item_metadata["episode_length"] = int(episode_length)
             item_metadata["max_value"] = float(max_value)
             item_metadata["observation_effects"] = bool(apply_observation_effects)
+            item_metadata["life_stage"] = "whole_life" if life_fraction == 1.0 else "end_of_life"
+            item_metadata["life_fraction_shown"] = float(life_fraction)
             episodes.append(episode.astype(np.float32))
             metadata.append(item_metadata)
 
