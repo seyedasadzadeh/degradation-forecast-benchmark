@@ -1,6 +1,7 @@
 torch
 numpy
+pandas
 matplotlib
 safetensors
-pytest
-pytest-cov
+jupyterlab
+ipykernel

@@ -1,7 +1,7 @@
 """
 Shared benchmark setup: the fixed data split, the forecaster interface, and
 scoring helpers. Every model compared in this repo (autoregressive rollout,
-one-shot, RL fine-tuned, ...) is evaluated through this module so the numbers
+patch tokens, ...) is evaluated through this module so the numbers
 are directly comparable.
 
 Forecaster interface
@@ -27,18 +27,6 @@ SEED = 42
 TRAIN_FRACTION = 0.8
 
 SYNTHETIC_EPISODES_PATH = Path("degradation_episodes.npy")
-REAL_EPISODES_PATH = Path("real_degradation_episodes.csv")
-REAL_EPISODES_RAW_SCALE_PATH = Path("real_degradation_episodes_non_normalized.csv")
-REAL_METADATA_PATH = Path("artifacts/real_corpus_metadata.json")
-REAL_DIAGNOSTICS_PATH = Path("artifacts/real_corpus_diagnostics.json")
-
-# Short display names of the real sources, in benchmark order
-REAL_SOURCE_NAMES = {
-    "nasa_battery_capacity": "nasa battery",
-    "calce_cs2_battery_capacity": "calce battery",
-    "cmapss_fd001_sensor_degradation": "cmapss fd001",
-    "cmapss_fd003_sensor_degradation": "cmapss fd003",
-}
 
 
 # ---------------------------------------------------------------------------
@@ -50,8 +38,7 @@ def _check_episodes(episodes, name):
     if episodes.shape[1] < CONTEXT_WINDOW + HORIZON:
         raise ValueError(
             f"{name}: episode length {episodes.shape[1]} is shorter than "
-            f"CONTEXT_WINDOW + HORIZON = {CONTEXT_WINDOW + HORIZON}. Rebuild the data "
-            f"with --episode-length {EPISODE_LENGTH} (see README)."
+            f"CONTEXT_WINDOW + HORIZON = {CONTEXT_WINDOW + HORIZON}."
         )
     return episodes
 
@@ -59,33 +46,8 @@ def _check_episodes(episodes, name):
 def load_synthetic_episodes(path=SYNTHETIC_EPISODES_PATH):
     path = Path(path)
     if not path.exists():
-        raise FileNotFoundError(f"{path} not found. Build it with scripts/build_training_corpus.py.")
+        raise FileNotFoundError(f"{path} not found.")
     return _check_episodes(np.load(path).astype(np.float32), str(path))
-
-
-def load_real_episodes(path=REAL_EPISODES_PATH):
-    path = Path(path)
-    if not path.exists():
-        raise FileNotFoundError(f"{path} not found. Build it with scripts/build_real_episodes.py.")
-    return _check_episodes(np.loadtxt(path, delimiter=",", skiprows=1, dtype=np.float32), str(path))
-
-
-def real_episodes_by_source(episodes, metadata_path=REAL_METADATA_PATH):
-    """Split the real episodes into {display name: episodes}, one entry per source.
-
-    Score every source separately: the sources differ in size (4 to 100 units) and
-    difficulty, so a single pooled number is dominated by the largest source.
-    """
-    import json
-
-    metadata = json.loads(Path(metadata_path).read_text())
-    if len(metadata) != len(episodes):
-        raise ValueError(f"{metadata_path} describes {len(metadata)} episodes, got {len(episodes)}. "
-                         "Rebuild both with scripts/build_real_episodes.py.")
-    sources = np.array([item["source_name"] for item in metadata])
-    names = list(dict.fromkeys(sources))
-    names.sort(key=lambda name: list(REAL_SOURCE_NAMES).index(name) if name in REAL_SOURCE_NAMES else len(REAL_SOURCE_NAMES))
-    return {REAL_SOURCE_NAMES.get(name, name): episodes[sources == name] for name in names}
 
 
 def train_test_split(episodes, train_fraction=TRAIN_FRACTION, seed=SEED):
@@ -100,12 +62,10 @@ def load_benchmark_data():
     """
     Returns a dict with:
         train: synthetic training episodes (the only data any model is fit on)
-        test:  held-out synthetic episodes (in-distribution evaluation)
-        real:  NASA + CALCE battery and C-MAPSS FD001/FD003 episodes (out-of-distribution
-               evaluation, never trained on); split them by source with real_episodes_by_source
+        test:  held-out synthetic episodes, never trained on
     """
     train, test = train_test_split(load_synthetic_episodes())
-    return {"train": train, "test": test, "real": load_real_episodes()}
+    return {"train": train, "test": test}
 
 
 # ---------------------------------------------------------------------------

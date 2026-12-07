@@ -1,193 +1,64 @@
-# Degradation Forecast Benchmark
+# Degradation Forecast Benchmark: point tokens vs. patch tokens
 
-A benchmark for **multi-step degradation forecasting**: given the last 80 points of a
-degradation curve (battery capacity fade, crack growth, turbofan health, ...), predict the
-next 30.
+Given the last 80 points of a degradation curve, predict the next 30.
 
-The baseline is a small transformer trained to predict the **next token** of a digitized
-time series, then forecasting the horizon by **autoregressive rollout**: it predicts one
-step, appends it to the context, and repeats. Rollout errors compound over the horizon, and
-reducing that is the goal of the models added on top of this baseline.
+**Baseline (this repo, [`main.ipynb`](main.ipynb)).** A small transformer reads the curve one token per
+point (each value scaled within its window and put into one of 1,000 bins) and learns to predict the
+next point. It forecasts 30 points by **autoregressive rollout**: predict one point, append it to the
+input, repeat. From the second step on it builds on its own guesses, so errors pile up over the horizon.
 
-## Benchmark setup
+**Next step.** Replace one-token-per-point with **patch tokens**: each short chunk of the curve becomes
+one token, chosen from a library of typical shapes learned from the training curves. A 30-point forecast
+then takes a few rollout steps instead of 30. The patch model is trained on the same data and scored on
+the same held-out windows as the baseline.
 
-All settings are defined in [`src/benchmark.py`](src/benchmark.py):
+## Setup
 
 | setting | value |
 |---|---|
 | context window | 80 points |
 | forecast horizon | 30 points |
 | episode length | 120 points (11 evaluation windows per episode) |
-| split | 80/20 by episode, seed 42 |
-| train | 4,000 synthetic episodes |
-| in-distribution test | 1,000 held-out synthetic episodes |
-| out-of-distribution test | 208 real episodes from 4 sources, scored per source, never trained on |
+| data | 5,000 synthetic degradation episodes, [`degradation_episodes.npy`](degradation_episodes.npy) |
+| split | 80/20 by episode, seed 42: 4,000 train, 1,000 held-out test |
 
-Metrics (from [`src/evaluation.py`](src/evaluation.py)) are computed over every sliding
-window: MAE, RMSE, bias, final-step MAE/RMSE, slope error, and MAE/MSE at each forecast step.
-Every model is scored on exactly the same windows.
+All settings are in [`src/benchmark.py`](src/benchmark.py). Metrics ([`src/evaluation.py`](src/evaluation.py))
+are computed over every sliding window of the test episodes: MAE, RMSE, bias, final-step MAE/RMSE,
+slope error, and MAE at each forecast step. Errors are in the benchmark value scale (0-15); lower is better.
 
-### Adding a model
-
-Any object with this method can be benchmarked:
+Any model with this method can be scored with `compare(...)`:
 
 ```python
 def forecast(self, context: np.ndarray, horizon: int) -> np.ndarray:
     """context: (batch, 80) -> forecast: (batch, horizon), both in the original value scale."""
 ```
 
-```python
-from src.benchmark import compare, load_benchmark_data, real_episodes_by_source, summary_table
-
-data = load_benchmark_data()  # {"train", "test", "real"}
-real = real_episodes_by_source(data["real"])  # {"nasa battery": ..., "cmapss fd001": ...}
-results = compare({"rollout": learner, "my model": my_model},
-                  {"synthetic test": data["test"], **{f"real/{k}": v for k, v in real.items()}})
-summary_table(results)
-```
-
-The trained `Learner` already implements `forecast` (autoregressive rollout; each step takes the
-median of the predicted next-token distribution, see `Learner.predict(decoding=...)`). Two reference forecasters
-with no learning are included: `LastValueForecaster` and `LinearTrendForecaster`.
-
-## Baseline results
-
-Run `corpus-v2-baseline`: 1 training epoch, vocab 1000, median decoding, generator-v2 corpus,
-real data v2, all windows. Errors are in the benchmark value scale (0-15); lower is better.
-
-| dataset | windows | model | MAE | final-step MAE | bias |
-|---|---|---|---|---|---|
-| synthetic test | 11,000 | last value | 0.890 | 1.838 | -0.852 |
-| | | linear trend | 0.548 | 1.090 | -0.235 |
-| | | rollout transformer | **0.506** | **0.992** | **-0.086** |
-| real/nasa battery | 44 | last value | 1.438 | 2.543 | -1.363 |
-| | | linear trend | **0.873** | **1.603** | 0.766 |
-| | | rollout transformer | 1.087 | 2.124 | 0.885 |
-| real/calce battery | 44 | last value | 4.028 | 8.324 | -4.021 |
-| | | linear trend | 2.683 | 5.559 | -2.640 |
-| | | rollout transformer | **2.445** | **5.096** | **-2.343** |
-| real/cmapss fd001 | 1,100 | last value | 3.026 | 6.544 | -3.010 |
-| | | linear trend | 1.308 | 2.903 | -1.107 |
-| | | rollout transformer | **1.204** | **2.566** | **-0.912** |
-| real/cmapss fd003 | 1,100 | last value | 3.025 | 6.467 | -3.012 |
-| | | linear trend | 1.287 | 2.740 | -1.105 |
-| | | rollout transformer | **1.171** | **2.395** | **-0.841** |
-
-The transformer beats a straight-line extrapolation everywhere except the 4 NASA cells. On the
-real data every forecaster under-predicts (negative bias): the windows end in accelerating
-degradation (the C-MAPSS run-up to failure, the CALCE capacity knee) that neither a line fit to
-the last 20 points nor the rollout fully anticipates. The battery sources have only 44 windows
-each, so their differences are indicative only.
-
 ## Getting started
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1                 # macOS/Linux: source .venv/bin/activate
-pip install -r requirements-notebook.txt
-python -m ipykernel install --user --name degradation-forecast-benchmark --display-name "Degradation Forecast Benchmark"
-jupyter lab
+.venv\Scripts\activate
+pip install -r requirements.txt
+jupyter lab main.ipynb
 ```
 
-Open [`main.ipynb`](main.ipynb) and select the **Degradation Forecast Benchmark** kernel. The
-notebook loads the data, trains the baseline (saved to `models/`, not tracked by git),
-and produces the comparison table and plots.
+In the notebook's first settings cell:
 
-Run the tests with `pytest`, or in Docker with `docker build -t dfb-tests . && docker run --rm dfb-tests`.
+* `QUICK_RUN = True` trains on 200 episodes for 3 epochs (about 10 minutes on CPU) to check the pipeline.
+* `QUICK_RUN = False` is the full run: 1 epoch on 4,000 episodes, about 1 hour on CPU.
+* `TRAIN = False` loads a saved model from `models/` instead of training.
 
-## Data
-
-The benchmark data is committed, so no download is needed:
-
-| file | contents |
-|---|---|
-| `degradation_episodes.npy` | 5,000 synthetic episodes x 120 steps (generator v2) |
-| `real_degradation_episodes.csv` | 208 real episodes x 120 steps (real data v2), same 0-15 scale as the synthetic data |
-| `real_degradation_episodes_non_normalized.csv` | the same real episodes in original units (plotting only) |
-| `artifacts/corpus_metadata.json` | per-episode mechanism and parameters for the synthetic corpus |
-| `artifacts/real_corpus_metadata.json` | per-episode source info for the real data |
-| `artifacts/real_corpus_diagnostics.json` | real data version, per-source counts, SHA-256 |
-| `data/processed/*.csv` | per-cycle NASA / CALCE battery capacity and C-MAPSS FD001 / FD003 sensor series the real episodes are built from |
-
-### Synthetic corpus
-
-[`src/generation.py`](src/generation.py) samples from a registry of physically motivated
-mechanisms: battery SEI growth, cycle aging, lithium-plating knees and capacity fade;
-fatigue crack growth and threshold incubation; creep deformation and rupture; corrosion
-pitting and uniform corrosion; abrasive wear, wear transitions and lubrication failure; plus
-a generic shape grammar. Each clean trajectory then gets observation effects (autocorrelated
-noise, drift, transient spikes, quantization).
-
-**Scope: no random shocks.** Mechanisms whose jumps occur at random times with no warning in
-the trajectory itself (`corrosion_passivation_repassivation`, `fatigue_overload_retardation`,
-the `shock_relaxation` shape family) are excluded by default. In real equipment such shocks
-follow loads or other exogenous variables this benchmark does not contain, so they cannot be
-forecast from the context alone. `--include-random-shocks` puts them back.
-
-Rebuild (and upload as a new version of the `degradation-corpus` W&B dataset artifact) with:
-
-```bash
-python scripts/build_training_corpus.py --n-synthetic 5000 --episode-length 120 --seed 42 --wandb
-```
-
-**Versioning.** `GENERATOR_VERSION` in `src/generation.py` identifies the generator behaviour
-(v1: original corpus; v2: no running maximum after noise, random shocks excluded). The build
-writes it and the SHA-256 of `degradation_episodes.npy` to `artifacts/corpus_diagnostics.json`.
-On W&B every corpus version carries the aliases `generator-v<N>` and `sha-<first 12 hex chars>`;
-each training run records the corpus hash and links the matching artifact as its input.
-
-### Real data
-
-Real episodes are evaluation data only. Each unit (battery cell or engine) becomes one episode:
-
-| source | units | signal | episode |
-|---|---|---|---|
-| `nasa battery` | 4 cells (B0005, B0006, B0007, B0018) | discharge capacity | whole life (132-168 cycles) resampled to 120 points |
-| `calce battery` | 4 cells (CS2_35 ... CS2_38) | discharge capacity | whole life (900-1,043 cycles) resampled to 120 points |
-| `cmapss fd001` | 100 engines | sensor composite | last 120 cycles before failure, one point per cycle |
-| `cmapss fd003` | 100 engines | sensor composite | last 120 cycles before failure, one point per cycle |
-
-The C-MAPSS signal averages 10 sensors that drift with degradation (each min-max scaled per
-engine and oriented to rise, then a 5-cycle moving average). It is not passed through a running
-maximum, which would turn sensor noise into unforecastable staircases. The remaining-useful-life
-label C-MAPSS also provides is a straight line by construction and is not used. The other NASA
-cells are not used either: they are short (4-112 cycles) or have capacity dropouts and protocol
-changes mid-run.
-
-Raw downloads go to `data/raw/` (not tracked):
-
-* NASA batteries: `5. Battery Data Set.zip` from the [NASA PCoE repository](https://www.nasa.gov/intelligent-systems-division/discovery-and-systems-health/pcoe/pcoe-data-set-repository/), `.mat` files into `data/raw/nasa_battery/`
-* C-MAPSS: `6. Turbofan Engine Degradation Simulation Data Set.zip` from the same repository, `train_FD00x.txt` into `data/raw/cmapss/`
-* CALCE: `CS2_35.zip` ... `CS2_38.zip` from [CALCE battery data](https://calce.umd.edu/battery-data), one folder per cell in `data/raw/calce/`
-
-```bash
-python scripts/prepare_nasa_battery.py --input data/raw/nasa_battery/B00{05,06,07,18}.mat
-python scripts/prepare_calce_battery.py                     # needs openpyxl
-python scripts/prepare_cmapss.py --train-path data/raw/cmapss/train_FD001.txt --dataset-id FD001
-python scripts/prepare_cmapss.py --train-path data/raw/cmapss/train_FD003.txt --dataset-id FD003
-python scripts/build_real_episodes.py --episode-length 120 --wandb
-```
-
-**Versioning.** `REAL_DATA_VERSION` in `scripts/build_real_episodes.py` identifies the build
-(v1: NASA + C-MAPSS FD001 remaining-useful-life label + running-max sensor composite from the
-first 128 cycles; v2: the sources above). `--wandb` uploads a new version of the `real-episodes`
-W&B dataset artifact with the aliases `real-v<N>` and `sha-<12 hex>`; training runs record the
-real data version and hash and link the matching artifact as an input.
-
-## Project structure
+## Files
 
 | path | contents |
 |---|---|
-| `src/benchmark.py` | benchmark settings, data loading and split, reference forecasters, comparison helpers |
+| `degradation_episodes.npy` | synthetic episodes, shape (5000, 120) |
+| `src/benchmark.py` | settings, train/test split, reference forecasters, `compare`, result table and plots |
 | `src/evaluation.py` | sliding-window forecast metrics for any forecaster |
-| `src/model.py` | `DegradationTransformer` (next-token classifier over a digitized series) |
-| `src/learner.py` | training loop (`fit`) and autoregressive rollout (`predict` / `forecast`) |
-| `src/preprocessing.py` | window normalization, digitizers, context metadata features, datasets |
+| `src/preprocessing.py` | window scaling, value digitizers, training dataset (variable-length contexts) |
+| `src/model.py` | `DegradationTransformer` |
 | `src/losses.py` | distance-weighted cross-entropy |
-| `src/callbacks.py` | training progress plot, model saving, optional W&B / MLflow logging |
-| `src/generation.py` | synthetic degradation mechanisms and corpus diagnostics |
-| `src/ingestion.py`, `src/real_datasets.py` | loading real datasets into the episode format |
-| `src/corpus_store.py`, `src/model_store.py` | W&B versioning of the datasets; saving and loading trained models |
-| `scripts/` | data preparation and corpus build scripts |
-| `main.ipynb` | train and benchmark the rollout baseline |
-| `test/` | unit tests |
+| `src/learner.py` | training loop (`fit`, with periodic test loss) and autoregressive rollout (`predict` / `forecast`) |
+| `src/callbacks.py` | live train/test loss plot, model saving |
+| `src/model_store.py` | load a saved model with its digitizer |
+| `main.ipynb` | train and benchmark the baseline |
