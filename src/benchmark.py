@@ -58,6 +58,20 @@ def train_test_split(episodes, train_fraction=TRAIN_FRACTION, seed=SEED):
     return episodes[order[:n_train]], episodes[order[n_train:]]
 
 
+def is_oscillating(episodes, rhythm=0.2, fall=0.15):
+    """
+    True for episodes dominated by regular up-and-down swings rather than degradation:
+    a strong regular rhythm (share of step-to-step variation in one frequency of at least
+    4 cycles per episode) AND a big fall back (largest drop from a peak, relative to range).
+    """
+    episodes = np.asarray(episodes, dtype=np.float64)
+    steps = np.diff(episodes, axis=1)
+    power = np.abs(np.fft.rfft(steps - steps.mean(1, keepdims=True), axis=1)) ** 2
+    rhythm_share = power[:, 4:].max(1) / power[:, 1:].sum(1)
+    fall_back = (np.maximum.accumulate(episodes, 1) - episodes).max(1) / np.ptp(episodes, 1)
+    return (rhythm_share > rhythm) & (fall_back > fall)
+
+
 def load_benchmark_data():
     """
     Returns a dict with:
