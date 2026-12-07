@@ -356,3 +356,31 @@ class VariableContextTimeSeriesDataset(torch.utils.data.Dataset):
             outputs.append(torch.tensor(attention_mask, dtype=torch.float32))
         outputs.append(torch.tensor(y_dig, dtype=torch.long).squeeze())
         return tuple(outputs)
+
+
+class ChunkTokenDataset(torch.utils.data.Dataset):
+    """
+    (context chunk tokens, next chunk token) pairs for training a ChunkTransformer.
+
+    Every episode is cut into chunks at every possible starting offset (so each
+    point can be a chunk boundary), each chunk is mapped to its nearest token in
+    the library, and windows of context_chunks + 1 consecutive tokens are taken:
+    the first context_chunks are the input, the last one is the target.
+    """
+
+    def __init__(self, episodes, library, context_chunks):
+        from .chunking import chunk_episodes, nearest
+
+        size = library.shape[1]
+        windows = []
+        for offset in range(size - 1):
+            tokens = nearest(chunk_episodes(episodes[:, offset:], size), library).reshape(len(episodes), -1)
+            windows.append(np.lib.stride_tricks.sliding_window_view(tokens, context_chunks + 1, axis=1).reshape(-1, context_chunks + 1))
+        windows = torch.tensor(np.concatenate(windows), dtype=torch.long)
+        self.x, self.y = windows[:, :-1], windows[:, -1]
+
+    def __len__(self):
+        return len(self.y)
+
+    def __getitem__(self, idx):
+        return self.x[idx], self.y[idx]

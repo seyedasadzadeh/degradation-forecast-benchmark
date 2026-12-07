@@ -136,3 +136,29 @@ class DegradationTransformer(torch.nn.Module):
         return vocab_x
 
 # export learner.py
+
+
+class ChunkTransformer(torch.nn.Module):
+    """
+    Next-chunk-token model: reads a sequence of chunk tokens (shapes from the
+    chunk library) and predicts the token of the next chunk.
+
+    No level input is needed: the next chunk starts at the last known value.
+    Reuses the embedding and transformer blocks of DegradationTransformer.
+    """
+
+    def __init__(self, vocab_size, context_chunks, embedding_dim=128, num_heads=4, num_blocks=4):
+        super().__init__()
+        self.vocab_size = vocab_size
+        self.context_chunks = context_chunks
+        self.embed = TokenPositionEmbedding(vocab_size, context_chunks, embedding_dim)
+        self.blocks = torch.nn.ModuleList([TransformerBlock(embedding_dim, num_heads) for _ in range(num_blocks)])
+        self.head = torch.nn.Linear(embedding_dim, vocab_size, bias=False)
+        self.head.weight = self.embed.token_embed.weight  # weight tying
+
+    def forward(self, tokens, metadata=None, attention_mask=None):
+        # metadata / attention_mask are accepted (and ignored) so the existing Learner can train it
+        x = self.embed(tokens)              # (batch, chunks, embedding_dim)
+        for block in self.blocks:
+            x = block(x)
+        return self.head(x[:, -1])          # (batch, vocab_size): logits of the next chunk token
