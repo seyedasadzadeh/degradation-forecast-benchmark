@@ -354,32 +354,3 @@ class ChunkLearner(Learner):
     def forecast(self, context, horizon):
         """Benchmark interface."""
         return self.predict(context, num_periods=horizon)
-
-    def save_model(self, filename="models/chunk_transformer.safetensors"):
-        """Weights + config (.json) + chunk library (.npy) next to each other."""
-        import json
-        from pathlib import Path
-        from safetensors.torch import save_model
-
-        Path(filename).parent.mkdir(parents=True, exist_ok=True)
-        save_model(self.model, filename)
-        m = self.model
-        config = {"vocab_size": m.vocab_size, "context_chunks": m.context_chunks,
-                  "embedding_dim": m.embed.token_embed.embedding_dim,
-                  "num_heads": m.blocks[0].mha.num_heads, "num_blocks": len(m.blocks)}
-        Path(filename.replace(".safetensors", "_config.json")).write_text(json.dumps(config))
-        np.save(filename.replace(".safetensors", "_library.npy"), self.library)
-
-
-def load_chunk_learner(filename, device=None):
-    """Rebuild a ChunkLearner (for predicting) from files written by ChunkLearner.save_model."""
-    import json
-    from pathlib import Path
-    from safetensors.torch import load_model
-    from .model import ChunkTransformer
-
-    config = json.loads(Path(filename.replace(".safetensors", "_config.json")).read_text())
-    model = ChunkTransformer(**config)
-    load_model(model, filename)
-    library = np.load(filename.replace(".safetensors", "_library.npy"))
-    return ChunkLearner(model, library, None, None, None, None, cbs=[], device=device)
