@@ -29,6 +29,9 @@ def plot_loss_history(learner, ax=None, eval_name="test"):
         h_steps = [h["step"] for h in history]
         ax.plot(h_steps, [h["train_loss"] for h in history], "o-", color="tab:blue", label="train (interval mean)")
         ax.plot(h_steps, [h["test_loss"] for h in history], "o-", color="tab:orange", label=eval_name)
+        # the first batches have a huge loss (>50): zoom in on the range of the evaluated losses
+        values = [h["train_loss"] for h in history] + [h["test_loss"] for h in history]
+        ax.set_ylim(min(values) - 0.2, max(values) + 0.2)
     ax.set_xlabel("training step (batch)")
     ax.set_ylabel("loss")
     ax.legend()
