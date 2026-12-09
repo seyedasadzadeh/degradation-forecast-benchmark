@@ -1,136 +1,145 @@
-# Task A narration guide (45 minutes)
+# Narration guide: chunker design (about 43 minutes)
 
-For my voice only. I type and click, and I describe it in my own words. These are the thinking points: what I see, what I weigh, what I choose, and why. I say them slowly. The numbers come from a real run on my data (4,835 episodes). They can move a little each run, so I read what is on the screen.
+For my voice only. I type and click, and I describe it in my own words. These are the thinking points: what I see, what I weigh, what I choose, and why. I say them slowly. This covers only the chunker: `src/chunking.py` and `chunk.ipynb`. There is no model training.
 
-The cell numbers below are the positions in the notebook, counting the first cell as cell 0 (same as a code editor shows).
+The cell numbers are the positions in `chunk.ipynb`, counting the first cell as cell 0.
 
-**Time budget (45 min):** step 1: 5, step 2: 4, step 3: 6, step 4: 7, step 5: 8, step 6: 15. Training takes about 1 minute on a fast CPU and maybe 2 to 5 minutes on my laptop. I talk about the settings while it runs.
+**Time budget (43 min):** step 1: 6, step 2: 10, step 3: 5, step 4: 5, step 5: 17.
 
-**Three visuals only:**
-1. True and decoded curves for the three designs (`chunk.ipynb`, cell 9).
-2. The train and validation loss plot (`chunk_model.ipynb`, cell 6).
-3. Forecasts of the chunk model and the linear trend (`chunk_model.ipynb`, cell 10).
+**One visual:** the true curve and its decoded version for each design (cell 12). The rest are small tables.
 
-**Order on screen:** `README.md` / `main.ipynb` (step 1), `chunk.ipynb` (steps 2 to 4), `src/chunking.py` (step 3), `src/model.py` and `chunk_model.ipynb` (steps 5 and 6).
+**Order on screen:** `main.ipynb` or `README.md` briefly (step 1), `src/chunking.py` (step 2), `chunk.ipynb` (steps 3 to 5).
 
 ---
 
-## Step 1. Review the baseline transformer and the data (5 min)
+## Step 1. The problem and the idea (6 min)
 
-**Where:** `README.md`, `main.ipynb`, `src/benchmark.py`.
+- "My baseline model reads the last 80 points of a degradation curve, one token per point, and predicts the next 30. It rolls out: predict one point, add it to the input, repeat 30 times. After the first step it only sees its own guesses, so errors pile up."
+- "My idea: let one token cover a chunk of points. Then 30 steps need only a few rollout steps, not 30."
+- "A chunk is a short piece of the curve. I do not store raw values. I store the change relative to the start of the chunk. Then I group similar shapes with k-means. The cluster centres are the codebook: a fixed list of typical shapes. Each shape is one token."
+- "The normalisation is fixed: each chunk is divided by its own start value. So a chunk that goes from 2 to 3 and a chunk that goes from 10 to 15 both become 'up by 50 percent'. They are the same token. The library learns shapes, not levels. The level comes back when I chain the tokens, because each chunk starts where the last one ended."
+- "In this task I only design the chunker and choose a design. I do not train a model. Training a model on the chosen chunks is the next task."
+- **Check:** I can say the idea in two sentences.
 
-- "This is my earlier model. It reads the last 80 points and predicts the next 30. It uses one token per point and rolls out: predict one point, add it to the input, repeat 30 times. After the first step it only sees its own guesses, so errors pile up."
-- "The data are synthetic degradation curves, 120 points each. Settings: context 80, horizon 30, seed 42."
-- "My simple floor is the linear trend: a straight line through the last 20 points of the context, extended forward. A learned model should be close to it, or it is not worth using."
-- "My idea: if one token covers a chunk of points, 30 steps need only a few rollout steps. Less rollout means less error piling up."
-- "In this task I choose the chunk design and train one model. The fair test against the baseline comes in the next task, on a test set I do not touch here."
-- **Check:** the settings print context 80 and horizon 30.
+## Step 2. Walk through `src/chunking.py` (10 min)
 
-## Step 2. Split by whole episodes and lock the test set (4 min)
+- "`FLOOR = 0.5`: I never divide by a start value smaller than 0.5. Without it, a chunk that starts near zero would give a huge relative change."
+- "`normalize(chunks, start)`: `(x - x0) / x0`, so every chunk starts at 0. This is the relative-change idea in code."
+- "`chunk_episodes(episodes, size)`: it slides a window of `size` points over each episode and moves by `size - 1` points. So neighbouring chunks share one point: the last point of one chunk is the first point of the next. That is why tokens can be chained back into a curve."
+- "Chunk length: 4 points is 3 steps, 8 points is 7 steps, 16 points is 15 steps. Longer chunks give shorter token sequences, but each token must copy more shape."
+- "`fit_library(chunks, k)`: k-means with `k` clusters. The centres are the tokens, so `k` is the size of the codebook. I use 128 for all designs, so the comparison is fair. A caveat: `n_init=1`, so one k-means start. The seed is fixed, and the result is repeatable to about 6 decimals."
+- "`nearest`: the closest token for a chunk."
+- "`encode`: it turns a curve into token IDs. Each chunk is measured from the rebuilt curve so far, not from the true one. So the next token corrects the error so far, instead of letting it pile up."
+- "`decode`: it chains the tokens into a curve, starting from a known start value."
+- "`Chunker` (new, at the end of the file): one object that holds the library and its settings: chunk length, number of tokens, seed, floor, and the normalisation. It has `fit` (training episodes only), `encode`, `decode`, `save` and `load`. It reuses the functions above, it does not copy them. A training loop will not rebuild the library. It will load this one object."
+- **Check:** the functions, and one sentence about what each one does.
+
+## Step 3. Episode-level split, leak checks and test hash (5 min)
 
 **Where:** `chunk.ipynb`, cells 1 to 3.
 - Cell 1 (code): imports and config. `SIZES = {"short": 4, "medium": 8, "long": 16}`, `K = 128`.
 - Cell 2 (markdown): "Split by whole episodes: train, validation, test".
 - Cell 3 (code): the split.
 
-- "I split by whole episodes, never by windows. If windows from one episode were in both train and test, the model could memorise the curve."
-- "The benchmark already has a train and a test set, split with seed 42. I keep that test set exactly as it is. Then I cut a validation set, 15 percent of the training episodes. I choose my design on validation, and the test set stays locked."
+- "I split by whole episodes, never by windows. If windows from one episode were in both train and test, shapes could be memorised."
+- "The benchmark already has a train and a test set, split with seed 42. I keep that test set exactly as it is. I cut a validation set, 15 percent of the training episodes. I choose my design on validation. The test set stays locked."
 - "I save the IDs to `splits/`, and I assert that no episode is in two sets. One episode is one machine here, because there is no machine ID. So no shared episode means no shared machine."
-- "I assert that my test set equals the benchmark's test set, and I print two hashes of it. The next task prints the same hash. Same hash means nobody touched it."
+- "I assert that my test set equals the benchmark's test set, and I print two hashes of it. A later comparison prints the same hash. Same hash means nobody touched it."
 - **Check:** "train 3288, validation 580, test 967 (locked), overlap = 0" and two hashes. Test-file hash on my data: `7c87f47b…9092`.
 
-## Step 3. Build short, medium and long libraries from training data only (6 min)
+## Step 4. Build the three libraries from training data only (5 min)
 
-**Where:** `src/chunking.py`, then `chunk.ipynb` cells 4 and 5.
+**Where:** `chunk.ipynb`, cells 4 and 5.
 - Cell 4 (markdown): "Build the three libraries (training episodes only)".
 - Cell 5 (code): the train-only assert and the loop over the three sizes.
 
-- "A chunk is a short piece of a curve. Each chunk becomes one token, taken from a library of typical shapes."
-- "In `chunking.py`, chunks overlap by one point: the last point of one chunk is the first point of the next. So tokens can be chained back into a curve."
-- "`normalize` removes the level: each chunk is the change relative to its first value. Judgment call: the model sees only the shape, not the level. The level comes back when I chain the tokens. The cost is that the model cannot see if the machine is at a low or high level. I accept that to keep the vocabulary small."
-- "`fit_library` is k-means. The cluster centres are the tokens. `nearest` finds the closest token. `encode` measures each chunk from the rebuilt curve, so a small error is fixed by the next token and does not pile up."
-- "Three designs: 4, 8 and 16 points, that is 3, 7 and 15 steps. All have 128 tokens, so the comparison is fair. They fit inside the 80-point context and the 30-step horizon."
-- "The libraries use `train` only, and the assert in the cell checks it. Printed: 128,232 short chunks, 55,896 medium and 23,016 long."
+- "Three designs: 4, 8 and 16 points. They fit inside the 80-point context and the 30-step horizon, and they are clearly different."
+- "The libraries are built from `train` only. The assert checks that `train` is exactly the training episodes from the split. If the library saw validation or test curves, the comparison would be unfair."
+- "Printed: 128,232 short chunks, 55,896 medium and 23,016 long, all into 128 tokens."
 - **Check:** three lines with the chunk counts, and no error from the assert.
 
-## Step 4. Choose one design, without training (7 min)
+## Step 5. The decision: bar first, then table, plot, choice, export (17 min)
 
-**Where:** `chunk.ipynb`, cells 6 to 10.
-- Cell 6 (markdown): "Decision table (validation)", with the column definitions.
+**Where:** `chunk.ipynb`, cells 6 to 15.
+- Cell 6 (markdown): the design bar and the column definitions.
 - Cell 7 (code): the decision table.
-- Cell 8 (markdown): "Look at it: true curve and decoded curve for each design".
-- Cell 9 (code): **visual 1**, two validation episodes, true and decoded, for each design.
-- Cell 10 (markdown): "Decision: medium design (8 points, 128 tokens)".
+- Cell 8 (code): PASS/FAIL per design.
+- Cells 9 and 10 (markdown, code): the reference table, real chunks against tokens.
+- Cells 11 and 12 (markdown, code): the plot, true and decoded.
+- Cell 13 (markdown): the decision.
+- Cells 14 and 15 (markdown, code): save and reload the chunker.
 
-- "I compare the designs on validation and train nothing. Training three transformers is slow, and a better design can look worse because of training luck."
-- "Rebuild error: I encode the true next 30 steps into tokens, chain them back, and compare with the truth. It is the best any model of this design could do. Short 0.053, medium 0.093, long 0.129. The linear trend is 0.472, so all three are far better than a straight line."
-- "Sequence length: for an 80-point context the model reads 26 tokens (short), 11 (medium) or 5 (long). To forecast 30 steps it needs 10, 5 or 2 rollout steps. Each rollout step can add model error."
-- "Tokens used: 100, 82 and 75 of 128. Many tokens are never used, so 128 is enough."
-- "So error says short, and rollout length says long. No number decides. This is a judgment call. A newcomer takes the lowest error. I look at both."
-- **Visual 1 (cell 9):** "Here are two validation curves, true and decoded. Short and medium follow the small wiggles and the bends. Long cuts the corners and smooths them."
-- "Decision (cell 10): medium. Short needs twice the rollout steps. Long has more than twice the error of short. Medium keeps the shape with 5 rollout steps. It is also the design of the model I train next: 8 points, 128 tokens. What would change my mind: if the trained medium model fails my pass rules, I try short."
-- **Check:** one table with three rows, one plot, one decision written in the markdown cell.
+**5a. The bar, before the table (cell 6, 3 min)**
+- "Before I look at any number, I write down what a good design must do. If I decided after, I could fit the bar to the result."
+- "Four bars. Accuracy: the rebuild error is at most half of the linear-trend error. Decreasing: at most 10 percent of the tokens are decreasing. Zigzag: at most 10 percent of the tokens are zigzag. Coverage: at least 64 of the 128 tokens are used."
+- "Rebuild error is the best any model of this design could do: I encode the true next 30 steps, decode them, and compare. Decreasing and zigzag are plausibility checks. Wear goes up. A token that goes down, or wiggles up and down, is not a believable wear shape. Decreasing means the token ends below where it starts. Zigzag means the direction changes at least twice inside the token."
+- "Tokens per context is not a bar. It is a trade-off: fewer tokens means fewer rollout steps later."
 
-## Step 5. Set the pass rules, then build the chunk transformer (8 min)
+**5b. The table (cell 7, 4 min)**
 
-**Where:** `src/model.py` (`ChunkTransformer`), then `chunk_model.ipynb` cells 0 to 4.
-- Cell 0 (markdown): title, "Chunk transformer".
-- Cell 1 (code): config. Chunk 8, K 128, context 80, horizon 30, 11 context chunks, 4 blocks, 4 heads, embedding 128, 2 epochs.
-- Cell 2 (markdown): "Data: train and validation only".
-- Cell 3 (code): load the saved IDs, overlap re-check, test hash, build library and datasets.
-- Cell 4 (markdown): "Pass rules (written before training)".
+| design | points | rebuild MAE | linear-trend MAE | decreasing | zigzag | tokens used (of 128) | tokens per context |
+|---|---|---|---|---|---|---|---|
+| short | 4 | 0.053 | 0.472 | 0.164 | 0.109 | 100 | 26 |
+| medium | 8 | 0.093 | 0.472 | 0.062 | 0.352 | 82 | 11 |
+| long | 16 | 0.129 | 0.472 | 0.016 | 0.516 | 75 | 5 |
 
-- "Before training, I write down what good enough means. If I wrote it after, I could fit it to my result."
-- "Rule 1: next-token accuracy beats always guessing the most common training token. Rule 2: the decoded 30-step error on validation is at most 10 percent above the linear-trend forecast. Rule 3: the validation loss flattens and does not rise. The mean of the last 3 evaluations is within 0.02 of the mean of the 3 before, and not more than 0.02 above the lowest."
-- "`ChunkTransformer` in `model.py` reuses the embedding and the transformer blocks of my baseline. The input is chunk token IDs. The output is the logits of the next chunk token, taken from the last position only, so I need no causal mask. The output weights are tied to the embedding. It accepts metadata and a mask and ignores them, so the existing `Learner` trains it."
-- "Settings: chunk 8 points, 128 tokens, 11 chunks of context (79 divided by 7). 4 blocks, 4 heads, embedding 128, 808,832 parameters."
-- "I load the IDs saved by `chunk.ipynb`, check again that there is no overlap, and print the test hash. It matches step 2. I never load the test curves here."
-- "Training pairs: each episode is cut at all 7 possible offsets, so every point can be a chunk boundary. That gives 118,368 training pairs and 20,880 validation pairs. A random guess over 128 tokens has loss 4.85. That is the line to beat."
-- **Check:** "11 context chunks, 118,368 training pairs, uniform-guess loss 4.85", and the rules are written before the training cell.
+- "Error: 0.053, 0.093 and 0.129. All are far below a straight line, 0.472."
+- "Decreasing: short 16 percent, medium 6 percent, long 2 percent. Longer chunks have fewer decreasing tokens."
+- "Zigzag goes the other way: short 11 percent, medium 35 percent, long 52 percent. A longer chunk has more room for wiggles."
+- "Coverage: 100, 82 and 75 tokens used, all above 64."
 
-## Step 6. Train, watch the loss, check the rules on validation (15 min)
+**5c. PASS or FAIL (cell 8, 3 min)**
+- "Accuracy limit: 0.5 times 0.472 is 0.236. All three pass."
+- "Short: accuracy PASS, decreasing FAIL (16.4 against 10), zigzag FAIL (10.9 against 10), coverage PASS. Medium: PASS, PASS, FAIL (35.2), PASS. Long: PASS, PASS, FAIL (51.6), PASS."
+- "So no design passes all four. I do not change the bar."
 
-**Where:** `chunk_model.ipynb`, cells 5 to 10.
-- Cell 5 (markdown): "Train".
-- Cell 6 (code): training. **Visual 2**, the live loss plot (train and validation).
-- Cell 7 (markdown): "Check the pass rules on validation".
-- Cell 8 (code): the PASS/FAIL table.
-- Cell 9 (markdown): "Example forecasts on validation episodes".
-- Cell 10 (code): **visual 3**, two validation episodes, chunk model against linear trend.
+**5d. Is the zigzag bar fair? (cells 9 and 10, 3 min)**
+- "I check the data itself. Real validation chunks are zigzag too: 22 percent of the short chunks, 68 percent of the medium and 81 percent of the long. The tokens that replace them zigzag much less: 1, 5 and 28 percent. The decreasing numbers are 19, 13 and 8 percent for real chunks, and 12, 7 and 1 percent for tokens."
+- "So the data has noise, and a longer chunk contains more of it. The tokens are averages, so they smooth the noise. A zigzag bar of 10 percent on the tokens is hard to meet for long chunks. I say this clearly, and I still keep the bar."
 
-- "2 epochs, batch 256, about 926 steps. In the loss plot I look at three things: does it flatten, is there a gap between train and validation, does validation go up?"
-- **Visual 2 (cell 6):** "The loss drops fast and goes to about 2.0, far below 4.85. Train and validation are close. At the very end, validation goes up a little."
-- **Rule table (cell 8), my real run:**
-  - Rule 1 PASS: accuracy 0.328 against 0.200 for the most common token.
-  - Rule 2 FAIL: MAE 0.606 against a limit of 0.560. The linear trend is 0.509, so the chunk model is about 19 percent worse.
-  - Rule 3 FAIL, narrowly: the last 3 losses average 2.036, the 3 before 2.026, and the lowest was 1.995. The loss is flat, but it ends 0.04 above the lowest.
-- "I say clearly: two of three rules fail. I do not move the bars after seeing the result."
-- **Visual 3 (cell 10):** "Forecasts on two validation episodes. On the left, a smooth curve: both forecasts are close. On the right, a sharp bend: the linear trend misses it, and the chunk model follows the bend but overshoots."
-- "Judgment call: is it ready for the next task? It beats a guess, and it catches the bend that a straight line misses. But over all windows it is worse than the linear trend, and the loss starts to rise at the end. So I say: not ready yet. The first things I would try: the probability-weighted decoding (`decoding='mean'`), which is smoother, and stopping at the lowest validation loss. These are new choices, and I check them against the same rules."
-- "The test set stays locked. I print its hash once more, and it matches the one from step 2."
-- **Check:** the loss plot, the pass or fail table with numbers, the forecast plot, and the same test hash.
+**5e. The plot and the decision (cells 12 and 13, 3 min)**
+- "Here are two validation curves, true and decoded. Short and medium follow the small wiggles and the bends. Long cuts the corners and smooths them."
+- "Decision: medium. It passes three of four bars, like long. Compared with long it has lower error, 0.093 against 0.129, it uses more of the codebook, 82 against 75, and it follows the bends. The price is 11 tokens per context instead of 5. Compared with short it halves the sequence, 11 against 26, and it passes the decreasing bar. I say clearly that medium is a trade-off, not a pass: it fails the zigzag bar."
+- "What would change my mind: a design with fewer zigzag tokens that keeps the error low, for example a different number of tokens or a smoother chunk."
+
+**5f. The chunker export and what comes next (cells 14 and 15, 1 min)**
+- "The export is not a file for me to read. It is the library plus its settings in one object. I build a `Chunker` for the medium design on training data, save it to `models/chunker_8pts_K128.npz`, load it again, and assert that the reloaded one gives the same tokens. This object is what the training loop will load."
+- "Next task: train a model that predicts the next chunk token, and compare it fairly with the baseline on the locked test set."
+- **Check:** the bar is stated before the table, the table has three rows, the plot, the decision, and the "saved ... same tokens" line.
 
 ---
 
-## Numbers from my real run
+## Numbers to check
 
-| What | Value |
-|---|---|
-| Split (train / validation / test) | 3288 / 580 / 967 |
-| Test-file SHA-256 | `7c87f47b23a71d0bbf65cf645bf12039f3e8ac8defc95bf08e53441d43bb9092` (same in both notebooks) |
-| Rebuild MAE: short, medium, long | 0.053, 0.093, 0.129 (linear trend 0.472) |
-| Tokens in context / rollout steps | 26 / 10, 11 / 5, 5 / 2 |
-| Tokens used of 128 | 100, 82, 75 |
-| Rule 1 | 0.328 vs 0.200, PASS |
-| Rule 2 | 0.606 vs limit 0.560 (linear trend 0.509), FAIL |
-| Rule 3 | last 3 2.036, 3 before 2.026, lowest 1.995, FAIL |
+| What | Value | Note |
+|---|---|---|
+| Split (train / validation / test) | 3288 / 580 / 967 | 4,835 episodes |
+| Test-file SHA-256 | `7c87f47b23a71d0bbf65cf645bf12039f3e8ac8defc95bf08e53441d43bb9092` | same on every run |
+| Bar | error ≤ 0.5 × linear trend; decreasing ≤ 10%; zigzag ≤ 10%; coverage ≥ 64 of 128 | fixed before the table |
+| Linear-trend MAE | 0.472 | limit 0.236 |
+| Rebuild MAE (short, medium, long) | 0.053, 0.093, 0.129 | |
+| Decreasing share of tokens | 0.164, 0.062, 0.016 | |
+| Zigzag share of tokens | 0.109, 0.352, 0.516 | |
+| Tokens used of 128 | 100, 82, 75 | |
+| Tokens per 80-step context | 26, 11, 5 | |
+| Real chunks decreasing / zigzag | 0.193 / 0.220, 0.131 / 0.683, 0.079 / 0.813 | validation |
+| Decoded chunks decreasing / zigzag | 0.124 / 0.010, 0.073 / 0.045, 0.009 / 0.280 | validation |
 
-Training is not fully repeatable, so the rule numbers can move in the third digit. Rule 3 is the closest to the line.
+**Bar result:** short fails decreasing and zigzag. Medium fails zigzag only. Long fails zigzag only. None passes all four.
+
+## Where the metric definitions come from
+
+Decreasing and zigzag are my own definitions from the earlier version of this notebook ("falling" and "wiggles", commit `6ffef42`). Decreasing: the token ends below its start. Zigzag: the number of direction changes inside the token, counted with `np.diff(np.sign(np.diff(token)))`, is at least 2. My old table printed the average number of direction changes, and now I use the share with at least 2.
 
 ## Things to know
 
-- `LinearTrendForecaster` uses 20 points (`window=20`), so I say 20.
-- Rule 3 reads the losses from `learner.history`. The key is named `test_loss` in the code, but here it is the validation loader.
-- `splits/` is created when I run cell 3 of `chunk.ipynb`. `chunk_model.ipynb` needs it, so I run `chunk.ipynb` first.
-- `model.py` has a stray comment `# export learner.py` before `ChunkTransformer`. The attention has no causal mask, which is fine because only the last position is used.
-- `main.ipynb` and the README still show the old 5,000 / 4,000 / 1,000 numbers. I do not stay on them long.
+- Running `chunk.ipynb` creates `splits/` and `models/chunker_8pts_K128.npz`. Neither goes into git (`models/` is ignored).
+- k-means is repeatable only to about 6 decimals, so the library check uses a tolerance. The reload check is exact.
+- `main.ipynb` and the README still show the old 5,000 / 4,000 / 1,000 numbers. I do not stay on them.
+
+## Optional: bring back the wear-onset check as a fourth criterion
+
+- A maintenance user cares most about where fast wear starts (the bend), so a fifth bar could be: the bend in the decoded curve is within 5 steps of the true bend.
+- It needs curves with a known bend. The data has no bend labels, so I would simulate a few hundred curves where I choose the bend, starting from validation levels.
+- I would use one simple detector on the true and the decoded curve, and report the share of curves within 5 steps for each design.
+- Long chunks (15 steps) would be the most at risk on this bar.
