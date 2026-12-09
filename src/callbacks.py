@@ -14,7 +14,7 @@ class Callback:
     def after_validate(self, learner): pass
     def after_fit(self, learner): pass
 
-def plot_loss_history(learner, ax=None):
+def plot_loss_history(learner, ax=None, eval_name="test"):
     """Train and test loss on one axis, both against the training step.
 
     Faint line: loss of every training batch. Solid lines: mean training loss
@@ -28,7 +28,7 @@ def plot_loss_history(learner, ax=None):
     if history:
         h_steps = [h["step"] for h in history]
         ax.plot(h_steps, [h["train_loss"] for h in history], "o-", color="tab:blue", label="train (interval mean)")
-        ax.plot(h_steps, [h["test_loss"] for h in history], "o-", color="tab:orange", label="test")
+        ax.plot(h_steps, [h["test_loss"] for h in history], "o-", color="tab:orange", label=eval_name)
     ax.set_xlabel("training step (batch)")
     ax.set_ylabel("loss")
     ax.legend()
@@ -38,8 +38,9 @@ def plot_loss_history(learner, ax=None):
 
 class ProgressCallback(Callback):
     """Live train/test loss plot in a notebook; the final plot stays in the output."""
-    def __init__(self, update_freq=50):
+    def __init__(self, update_freq=50, eval_name="test"):
         self.update_freq = update_freq
+        self.eval_name = eval_name  # what the evaluation loader is called in the plot ("test" or "validation")
 
     def after_train_batch(self, learner):
         if learner.step % self.update_freq == 0:
@@ -51,11 +52,11 @@ class ProgressCallback(Callback):
     def _update_plot(self, learner):
         from IPython.display import clear_output
         clear_output(wait=True)
-        plot_loss_history(learner)
+        plot_loss_history(learner, eval_name=self.eval_name)
         plt.show()
         if learner.history:
             h = learner.history[-1]
-            print(f"last eval: epoch {h['epoch']}  step {h['step']}: train {h['train_loss']:.4f}  test {h['test_loss']:.4f}")
+            print(f"last eval: epoch {h['epoch']}  step {h['step']}: train {h['train_loss']:.4f}  {self.eval_name} {h['test_loss']:.4f}")
 
     def after_fit(self, learner):
         self._update_plot(learner)
