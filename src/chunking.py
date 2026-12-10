@@ -41,19 +41,28 @@ def encode(series, library):
 
     Each chunk is measured from the rebuilt curve so far, not the true one, so
     the next token corrects the error so far instead of letting it pile up.
+
+    The tokens always cover the whole series: if the last piece is shorter than
+    a chunk, it is matched against the first points of each token only.
     """
     step = library.shape[1] - 1
     start = series[:, 0].astype(np.float64)
     ids = []
-    for i in range(0, series.shape[1] - step, step):
-        token = nearest(normalize(series[:, i:i + step + 1], start), library)
+    for i in range(0, series.shape[1] - 1, step):
+        piece = series[:, i:i + step + 1]            # the last piece may be shorter than a chunk
+        token = nearest(normalize(piece, start), library[:, :piece.shape[1]])
         ids.append(token)
         start = start + library[token, -1] * np.maximum(start, FLOOR)
     return np.stack(ids, axis=1)
 
 
 def decode(ids, start, library):
-    """Chain tokens into a curve from the start values; returns the points after start."""
+    """
+    Chain tokens into a curve from the start values; returns the points after start.
+
+    Every token adds chunk size - 1 points, so the result can be longer than the
+    series that was encoded: cut it to the length you need.
+    """
     start = np.asarray(start, dtype=np.float64)
     pieces = []
     for token in ids.T:
