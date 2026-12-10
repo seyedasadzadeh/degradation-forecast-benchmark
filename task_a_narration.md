@@ -31,7 +31,7 @@ The cell numbers are the positions in `chunk.ipynb`, counting the first cell as 
 - "`nearest`: the closest token for a chunk."
 - "`encode`: it turns a curve into token IDs. Each chunk is measured from the rebuilt curve so far, not from the true one. So the next token corrects the error so far, instead of letting it pile up."
 - "`decode`: it chains the tokens into a curve, starting from a known start value."
-- "`Chunker` (new, at the end of the file): one object that holds the library and its settings: chunk length, number of tokens, seed, floor, and the normalisation. It has `fit` (training episodes only), `encode`, `decode`, `save` and `load`. It reuses the functions above, it does not copy them. A training loop will not rebuild the library. It will load this one object."
+- "The export (last cell of `chunk.ipynb`) saves the library, chunk size and K to one .npz file. A training loop will not rebuild the library. It will load this file."
 - **Check:** the functions, and one sentence about what each one does.
 
 ## Step 3. Episode-level split, leak checks and test hash (5 min)
@@ -67,7 +67,7 @@ The cell numbers are the positions in `chunk.ipynb`, counting the first cell as 
 - Cells 9 and 10 (markdown, code): the reference table, real chunks against tokens.
 - Cells 11 and 12 (markdown, code): the plot, true and decoded.
 - Cell 13 (markdown): the decision.
-- Cells 14 and 15 (markdown, code): save and reload the chunker.
+- Cells 14 and 15 (markdown, code): export the chosen library.
 
 **5a. The bar, before the table (cell 6, 3 min)**
 - "Before I look at any number, I write down what a good design must do. If I decided after, I could fit the bar to the result."
@@ -103,7 +103,7 @@ The cell numbers are the positions in `chunk.ipynb`, counting the first cell as 
 - "What would change my mind: a design with fewer zigzag tokens that keeps the error low, for example a different number of tokens or a smoother chunk."
 
 **5f. The chunker export and what comes next (cells 14 and 15, 1 min)**
-- "The export is not a file for me to read. It is the library plus its settings in one object. I build a `Chunker` for the medium design on training data, save it to `models/chunker_8pts_K128.npz`, load it again, and assert that the reloaded one gives the same tokens. This object is what the training loop will load."
+- "The last cell saves the library, chunk size and K to one .npz file, `models/chunker_8pts_K128.npz`. The library is the medium one, built on training data. This file is what the training loop loads."
 - "Next task: train a model that predicts the next chunk token, and compare it fairly with the baseline on the locked test set."
 - **Check:** the bar is stated before the table, the table has three rows, the plot, the decision, and the "saved ... same tokens" line.
 
