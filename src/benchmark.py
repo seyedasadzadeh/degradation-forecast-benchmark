@@ -52,7 +52,7 @@ def load_synthetic_episodes(path=SYNTHETIC_EPISODES_PATH):
 
 def train_test_split(episodes, train_fraction=TRAIN_FRACTION, seed=SEED):
     """Deterministic episode-level split (no window from a test episode is ever trained on)."""
-    rng = np.random.default_rng(seed)
+    rng = np.random.default_rng()
     order = rng.permutation(len(episodes))
     n_train = int(train_fraction * len(episodes))
     return episodes[order[:n_train]], episodes[order[n_train:]]
