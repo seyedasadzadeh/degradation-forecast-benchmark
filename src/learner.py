@@ -152,7 +152,7 @@ class Learner():
 
     DECODINGS = ("median", "argmax")
 
-    def predict(self, x, num_periods=60, decoding="median", temperature=0.0, top_k=None, top_p=None):
+    def predict(self, x, num_periods=60, decoding="argmax", temperature=0.0, top_k=None, top_p=None):
         """
         Autoregressive rollout: predict one step, append it to the context,
         and repeat for `num_periods` steps. The model only ever sees its own
@@ -274,7 +274,7 @@ class Learner():
 
     def forecast(self, context, horizon):
         """Benchmark interface: deterministic median-decoded rollout of `horizon` steps."""
-        return self.predict(context, num_periods=horizon, decoding="median", temperature=0.0)
+        return self.predict(context, num_periods=horizon, decoding="argmax", temperature=0.0)
 
     def save_model(self, filename="model.safetensors"):
         from safetensors.torch import save_model
